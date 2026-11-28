@@ -2114,6 +2114,26 @@ async def cmd_weekly_report(message: types.Message):
         await status.edit_text(f"❌ Не смог собрать отчёт: {esc(str(e))[:200]}", parse_mode="HTML")
 
 
+async def avito_disk_sync():
+    """Раз в час обновляет /REN_Каталог/Авито/avito.xml на Яндекс Диске —
+    Авито Автозагрузка забирает фид оттуда (подключение «Яндекс Диск» в ЛК)."""
+    from avito_feed import get_avito_xml_live
+    await asyncio.sleep(120)  # дать боту подняться
+    while True:
+        try:
+            xml = await get_avito_xml_live()
+            if "<Ad>" in xml:
+                tmp = config.temp_dir / "avito.xml"
+                tmp.parent.mkdir(parents=True, exist_ok=True)
+                tmp.write_text(xml, encoding="utf-8")
+                await yd_client.ensure_folder("/REN_Каталог/Авито")
+                await yd_client.upload_file(tmp, "/REN_Каталог/Авито/avito.xml", stable=True)
+                logger.info(f"Фид Авито обновлён на Диске ({xml.count('<Ad>')} объявлений)")
+        except Exception as e:
+            logger.warning(f"avito_disk_sync: {e}")
+        await asyncio.sleep(3600)
+
+
 async def main():
     logger.info("Инициализация локальной базы SQLite...")
     init_db()
@@ -2141,6 +2161,8 @@ async def main():
         logger.info("Поллер отзывов ОТКЛЮЧЁН (REVIEWS_ENABLED=off)")
     logger.info("Запуск сторожа топ-18...")
     asyncio.create_task(top18_watchdog())
+    logger.info("Запуск синхронизации фида Авито на Диск...")
+    asyncio.create_task(avito_disk_sync())
     if os.environ.get("WEEKLY_REPORT", "off").lower() in ("on", "1", "yes"):
         logger.info("Запуск еженедельного отчёта (пн 10:00 СПб)...")
         asyncio.create_task(weekly_report_task())
