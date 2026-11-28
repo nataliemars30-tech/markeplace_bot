@@ -1718,6 +1718,8 @@ async def execute_publication(callback: types.CallbackQuery, state: FSMContext):
         fw_status = "создан"
         fw_id = "—"
         try:
+            if flowwow_subcat == 0:
+                raise FlowwowAPIError("подкатегория «Зимние букеты» на Флаувау уточняется — карточка будет добавлена отдельно")
             if is_plant:
                 # Растения (sub 14): stock вместо productionTime, БЕЗ consist,
                 # + растительные поля из схемы subCategoryProperties (26.11)

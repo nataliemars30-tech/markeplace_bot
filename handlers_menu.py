@@ -23,6 +23,7 @@ CATEGORY_MAP = {
     "🕯 Декор и свечи": ("decor", "Декор"),
     "🛍 Доп. товары": ("extra", "Доп. товары"),
     "🪴 Растения": ("plant", "Растения"),
+    "🎄 Зимние букеты": ("winter", "Зимние букеты"),
 }
 
 
@@ -48,7 +49,7 @@ async def start_categorized(message: Message, state: FSMContext):
     await state.clear()
     ptype, root_cat = CATEGORY_MAP[message.text]
     await state.update_data(product_type=ptype, root_category=root_cat)
-    if ptype == "author":
+    if ptype in ("author", "winter"):
         await state.set_state(ProductCreationFSM.sizes_mode)
         await message.answer("Выберите формат размеров:", reply_markup=get_sizes_mode_keyboard())
     elif ptype == "plant":

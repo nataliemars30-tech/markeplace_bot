@@ -41,7 +41,7 @@ def calculate_platform_prices(base_price: float, root_cat: str = "") -> Dict[str
     """
     base = float(base_price)
     price_tilda = int(round(base * 1.10))
-    fw_mult = 1.40 if root_cat == "Растения" else 1.50
+    fw_mult = 1.40 if root_cat in ("Растения", "Зимние букеты") else 1.50
     return {
         "base": int(round(base)),
         "tilda": int(round(price_tilda / 10) * 10),
@@ -84,6 +84,8 @@ def get_flowwow_subcategory(root_cat: str, is_mono: bool, sub_type: str = "") ->
         return 7
     elif root_cat == "Растения":
         return 14  # «Комнатные растения» (проверено: Драцена/Монстера активны с sub 14)
+    elif root_cat == "Зимние букеты":
+        return 0  # TODO 28.11: ID подкатегории «Новый год/зимние» уточняется; 0 = Флаувау пропускается
     return 2
 
 
