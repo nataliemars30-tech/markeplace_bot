@@ -125,9 +125,14 @@ async def start_photo_server() -> None:
     """HTTP-сервер: /photos/<артикул>/<файл> — стабильные ссылки для площадок;
     /feed.xml — YML-фид для Яндекс Карт и Tilda; /eda.csv — CSV для импорта в Еду."""
     from yandex_feed import get_feed_xml_live
+    from avito_feed import get_avito_xml_live
 
     async def yb_feed_handler(request: web.Request) -> web.Response:
         xml = await get_feed_xml_live()
+        return web.Response(text=xml, content_type="text/xml", charset="utf-8")
+
+    async def avito_feed_handler(request: web.Request) -> web.Response:
+        xml = await get_avito_xml_live()
         return web.Response(text=xml, content_type="text/xml", charset="utf-8")
 
     async def eda_csv_handler(request: web.Request) -> web.Response:
@@ -146,6 +151,7 @@ async def start_photo_server() -> None:
     app = web.Application()
     app.router.add_static("/photos/", photos_root, show_index=False)
     app.router.add_get("/feed.xml", yb_feed_handler)
+    app.router.add_get("/avito.xml", avito_feed_handler)
     app.router.add_get("/eda.csv", eda_csv_handler)
     app.router.add_get("/", lambda r: web.Response(text="ok"))
     runner = web.AppRunner(app)
