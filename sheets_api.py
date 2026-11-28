@@ -144,7 +144,7 @@ class GoogleSheetsManager:
 
             now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
 
-            if sheet_name in ("Букеты", "Свадебные"):
+            if sheet_name in ("Букеты", "Свадебные", "Зимние букеты"):
                 row = [
                     item_data.get("full_article", ""),
                     item_data.get("name", ""),

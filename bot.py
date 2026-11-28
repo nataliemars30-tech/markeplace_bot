@@ -1468,7 +1468,8 @@ def build_fw_update_item(cur: Dict[str, Any], rec: Dict[str, Any], new_price: in
         item["recommendation"] = ("Яркий рассеянный свет; полив после подсыхания "
                                   "верхнего слоя грунта; беречь от сквозняков.")
     else:
-        item["thematicSelections"] = [1, 150, 48, 53, 40, 32, 39, 33, 34, 102, 159]
+        if item["subCategoryId"] != 454:  # у «Зимних букетов» свой справочник — не шлём
+            item["thematicSelections"] = [1, 150, 48, 53, 40, 32, 39, 33, 34, 102, 159]
         consist = get_product_consist(rec["full_article"])
         if not consist:
             raise FlowwowAPIError("состав неизвестен локальной базе — Flowwow пропущен, "

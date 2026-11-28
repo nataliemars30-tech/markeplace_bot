@@ -87,10 +87,12 @@ class FlowwowClient:
             item["stock"] = int(stock)
         else:
             item["productionTime"] = {"val": 1, "measure": 7}
-        # Тематические подборки: у букетов и растений (sub 14) РАЗНЫЕ справочники
-        # (subCategoryProperties 26.11). Растения: 1,32,33,34,40,48,53,159.
+        # Тематические подборки: у букетов, растений (sub 14) и зимних (sub 454)
+        # РАЗНЫЕ справочники. У 454 нет подходящих значений (проверено 28.11) — не шлём.
         if sub_category_id == 14:
             item["thematicSelections"] = [1, 32, 33, 34, 40, 48, 53, 159]
+        elif sub_category_id == 454:
+            pass
         else:
             item["thematicSelections"] = [1, 32, 33, 34, 39, 40, 48, 53, 102, 159]
         # Состав: у растений (sub 14) поля consist НЕТ в схеме — не отправляем вовсе.
