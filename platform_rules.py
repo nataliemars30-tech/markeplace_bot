@@ -85,7 +85,7 @@ def get_flowwow_subcategory(root_cat: str, is_mono: bool, sub_type: str = "") ->
     elif root_cat == "Растения":
         return 14  # «Комнатные растения» (проверено: Драцена/Монстера активны с sub 14)
     elif root_cat == "Зимние букеты":
-        return 0  # TODO 28.11: ID подкатегории «Новый год/зимние» уточняется; 0 = Флаувау пропускается
+        return 454  # «Зимние букеты» в категории «Новый год» (list_categories 28.11)
     return 2
 
 
