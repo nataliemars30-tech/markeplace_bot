@@ -65,6 +65,29 @@ dp.message.filter(WhitelistFilter())
 dp.callback_query.filter(WhitelistFilter())
 dp.include_router(handlers_menu.router)
 
+# Кнопки главного меню работают из ЛЮБОГО состояния (28.11: FSM стал персистентным
+# и незавершённый сценарий /копия перехватил кнопку «Зимние букеты»). Регистрация
+# ДО сценарных хэндлеров — при совпадении текста кнопки побеждает этот обработчик.
+MENU_BUTTON_TEXTS = set(handlers_menu.CATEGORY_MAP.keys()) | {
+    "🌹 Добавить моно", "🔄 Копия с Flowwow", "🔒 Скрыть букет со всех витрин",
+    "◀️ Назад в главное меню", "◀️ Назад"}
+
+
+@dp.message(F.text.in_(MENU_BUTTON_TEXTS))
+async def menu_button_any_state(message: types.Message, state: FSMContext):
+    await state.clear()
+    text = message.text
+    if text in handlers_menu.CATEGORY_MAP:
+        await handlers_menu.start_categorized(message, state)
+    elif text == "🌹 Добавить моно":
+        await handlers_menu.start_mono_bouquet(message, state)
+    elif text == "🔒 Скрыть букет со всех витрин":
+        await handlers_menu.start_hide(message, state)
+    elif text == "🔄 Копия с Flowwow":
+        await menu_sync_start(message, state)
+    else:  # «Назад»
+        await message.answer("Главное меню:", reply_markup=get_main_reply_keyboard())
+
 yd_client = YandexDiskClient()
 ms_client = MoySkladClient()
 fw_client = FlowwowClient()
