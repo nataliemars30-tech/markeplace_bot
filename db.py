@@ -268,6 +268,18 @@ def save_product_variation(
         conn.commit()
 
 
+def get_recent_products(limit: int = 50) -> List[Dict[str, Any]]:
+    """Последние товары (для /products.json — связка с SMM-ботом и Кими Клау)."""
+    with get_connection() as conn:
+        cursor = conn.cursor()
+        cursor.execute("""
+            SELECT base_article, full_article, root_category, name, variation,
+                   price, cover_url, all_photos_json, created_at
+            FROM products ORDER BY id DESC LIMIT ?;
+        """, (limit,))
+        return [dict(row) for row in cursor.fetchall()]
+
+
 def get_all_products_for_feed() -> List[Dict[str, Any]]:
     """Все вариации товаров для YML-фида Яндекс Карт."""
     with get_connection() as conn:

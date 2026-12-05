@@ -136,6 +136,62 @@ async def start_photo_server() -> None:
         xml = await get_avito_xml_live()
         return web.Response(text=xml, content_type="text/xml", charset="utf-8")
 
+    # /products.json — свежие товары с точными ссылками Tilda (sku = артикул)
+    # и публичными фото. Потребители: Кими Клау (Яндекс Бизнес), SMM-бот.
+    products_cache = {"ts": 0.0, "json": ""}
+
+    async def products_json_handler(request: web.Request) -> web.Response:
+        import time as _time
+        if products_cache["json"] and _time.time() - products_cache["ts"] < 3600:
+            return web.Response(text=products_cache["json"],
+                                content_type="application/json", charset="utf-8")
+        try:
+            from db import get_recent_products
+            from tilda_mcp import TildaMCPClient
+            items = get_recent_products(50)
+            # Карта sku -> uid по каталогу Tilda (точное совпадение по артикулу)
+            sku_uid = {}
+            try:
+                cl = TildaMCPClient()
+                for slice_ in range(1, 6):
+                    raw = await cl.call_tool("store_get_products_list",
+                                             {"projectid": int(config.tilda_project_id),
+                                              "slice": slice_, "slicesize": 100})
+                    batch = (json.loads(raw).get("products") or [])
+                    if not batch:
+                        break
+                    for t in batch:
+                        if t.get("sku") and t.get("uid") and not t.get("off"):
+                            sku_uid[t["sku"]] = t["uid"]
+                    if len(batch) < 100:
+                        break
+            except Exception as e:
+                logger.warning(f"products.json: карта Tilda недоступна: {e}")
+            out = []
+            for p in items:
+                try:
+                    photos = json.loads(p.get("all_photos_json") or "[]")
+                except Exception:
+                    photos = []
+                uid = sku_uid.get(p["full_article"])
+                out.append({
+                    "article": p["full_article"],
+                    "name": p["name"],
+                    "variation": p.get("variation") or "",
+                    "root_category": p.get("root_category") or "",
+                    "base_price": p.get("price"),
+                    "tilda_url": f"https://ren-flowers.ru/tproduct/{uid}" if uid else "",
+                    "photos": photos,
+                    "created_at": str(p.get("created_at") or ""),
+                })
+            payload = json.dumps({"products": out}, ensure_ascii=False)
+            products_cache.update(ts=_time.time(), json=payload)
+            return web.Response(text=payload, content_type="application/json", charset="utf-8")
+        except Exception as e:
+            logger.error(f"products.json: {e}")
+            return web.Response(text=json.dumps({"products": []}),
+                                content_type="application/json", charset="utf-8")
+
     async def eda_csv_handler(request: web.Request) -> web.Response:
         csv_path = config.db_path.parent / "eda_catalog.csv"
         if not csv_path.exists():
@@ -167,6 +223,7 @@ async def start_photo_server() -> None:
     app.router.add_static("/photos/", photos_root, show_index=False)
     app.router.add_get("/feed.xml", yb_feed_handler)
     app.router.add_get("/avito.xml", avito_feed_handler)
+    app.router.add_get("/products.json", products_json_handler)
     app.router.add_get("/eda.csv", eda_csv_handler)
     app.router.add_get("/api/products", api_products_handler)
     app.router.add_get("/", lambda r: web.Response(text="ok"))
