@@ -5,8 +5,10 @@
 Протокол: MCP streamable HTTP (JSON-RPC поверх POST, сессия через Mcp-Session-Id).
 """
 
+import asyncio
 import json
 import logging
+import re
 import uuid
 from pathlib import Path
 from typing import Any, Dict, Optional
@@ -146,6 +148,54 @@ class TildaCatalog:
         except Exception as e:
             return f"ошибка ({str(e)[:120]})"
 
+    async def add_size_variants(self, project_id: int, base_external_id: str,
+                                variants: list, csv_path, csv_public_url: str,
+                                axis: str = "РАЗМЕР") -> str:
+        """Модификации размера на карточке Tilda через CSV-импорт (05.12: save_products
+        модификации молча игнорирует; работает только импорт с parentexternalid +
+        колонкой editions «РАЗМЕР: S;» — ось и модификации создаются автоматически).
+        variants: [{"label": "S", "price": 3940, "sku": "REN-025-S", "title": "..."}]."""
+        if not self._available:
+            return "нет токена (TILDA_MCP_TOKEN)"
+        try:
+            import csv as _csv
+            rows = [["External ID", "Parent External ID", "Title", "SKU", "Price", "Edition"]]
+            for v in variants:
+                rows.append([v["sku"], base_external_id, v.get("title", "")[:190],
+                             v["sku"], str(int(v["price"])), f"{axis}: {v['label']};"])
+            csv_path.parent.mkdir(parents=True, exist_ok=True)
+            with open(csv_path, "w", encoding="utf-8", newline="") as f:
+                _csv.writer(f).writerows(rows)
+            started = await self.client.call_tool("store_start_products_import", {
+                "projectid": project_id, "format": "csv", "file_url": csv_public_url})
+            m = re.search(r'"taskid"\s*:\s*"?(\d+)', started)
+            if not m:
+                return f"импорт не стартовал ({started[:100]})"
+            taskid = m.group(1)
+            mapping = [{"column": 0, "field": "externalid"},
+                       {"column": 1, "field": "parentexternalid"},
+                       {"column": 2, "field": "title"},
+                       {"column": 3, "field": "sku"},
+                       {"column": 4, "field": "price"},
+                       {"column": 5, "field": "editions"}]
+            await self.client.call_tool("store_import_products_csv", {
+                "projectid": project_id, "taskid": taskid, "mapping": mapping,
+                "importmode": "createandupdate", "importphoto": "add",
+                "tabsmode": "crateadnupdatetabs"})
+            for _ in range(12):  # до ~60 сек
+                await asyncio.sleep(5)
+                st = await self.client.call_tool("store_check_products_import", {
+                    "projectid": project_id, "taskworkerid": taskid})
+                if "proccessedcnt" in st and '"proccessedcnt":0' not in st.replace(" ", ""):
+                    d = json.loads(st)
+                    if d.get("errorcnt"):
+                        return f"ошибки импорта: {(d.get('errors') or ['?'])[0][:100]}"
+                    return f"модификации: {d.get('proccessedcnt')} размеров"
+            return "импорт ещё идёт (проверьте карточку через пару минут)"
+        except Exception as e:
+            logger.warning(f"Tilda variants ошибка: {e}")
+            return f"ошибка модификаций ({str(e)[:120]})"
+
     async def create_product(
         self,
         *,
@@ -163,7 +213,8 @@ class TildaCatalog:
         height_cm: int = 45,
         weight_g: int = 1000,
         width_cm: int = 25,
-        text_html: str = ""
+        text_html: str = "",
+        external_id: str = ""   # для мульти-размера: base_article (родитель модификаций)
     ) -> str:
         if not self._available:
             return "нет токена (TILDA_MCP_TOKEN)"
@@ -208,7 +259,7 @@ class TildaCatalog:
                 "descr": description[:1000],
                 "text": text_html,
                 "sku": full_article,
-                "externalid": full_article,
+                "externalid": external_id or full_article,
                 "seo_title": seo_title[:200],
                 "seo_descr": seo_descr[:400],
                 "seo_keywords": seo_keywords[:500],

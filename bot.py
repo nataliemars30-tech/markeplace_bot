@@ -1936,23 +1936,30 @@ async def execute_publication(callback: types.CallbackQuery, state: FSMContext):
         eda_status = "в CSV" if eda_ok else "ошибка записи CSV"
 
         # --- Tilda: прямое создание через MCP ---
-        tilda_seo = generate_tilda_seo_and_text(name, dpos)
-        tilda_title = name[:190] if is_plant else f"Букет «{name}»"[:190]
-        tilda_status = await tilda_catalog.create_product(
-            project_id=config.tilda_project_id,
-            title=tilda_title,  # размер в названии Tilda не указываем (18.11)
-            price_tilda=platform_prices["tilda"],
-            photo_urls=uploaded_photo_urls,
-            tilda_categories=tilda_cats,
-            description="",  # короткое описание не заполняем — правило владельца
-            full_article=full_art,
-            photo_alts=[tilda_seo.get(f"alt_{i}", "") for i in range(1, 7)],
-            seo_title=tilda_seo.get("title", ""),
-            seo_descr=tilda_seo.get("description", ""),
-            seo_keywords=tilda_seo.get("keywords", ""),
-            height_cm=var_height,
-            weight_g=weight_g
-        )
+        # Мульти-размер (авторские S/M/L): ОДНА карточка (по первой вариации),
+        # остальные размеры — модификациями после цикла (05.12)
+        multi_size = len(variations) > 1 and not is_mono and not is_plant
+        if not multi_size or var is variations[0]:
+            tilda_seo = generate_tilda_seo_and_text(name, dpos)
+            tilda_title = name[:190] if is_plant else f"Букет «{name}»"[:190]
+            tilda_status = await tilda_catalog.create_product(
+                project_id=config.tilda_project_id,
+                title=tilda_title,  # размер в названии Tilda не указываем (18.11)
+                price_tilda=platform_prices["tilda"],
+                photo_urls=uploaded_photo_urls,
+                tilda_categories=tilda_cats,
+                description="",  # короткое описание не заполняем — правило владельца
+                full_article=full_art,
+                external_id=base_article if multi_size else "",
+                photo_alts=[tilda_seo.get(f"alt_{i}", "") for i in range(1, 7)],
+                seo_title=tilda_seo.get("title", ""),
+                seo_descr=tilda_seo.get("description", ""),
+                seo_keywords=tilda_seo.get("keywords", ""),
+                height_cm=var_height,
+                weight_g=weight_g
+            )
+        else:
+            tilda_status = "размер — модификацией на общей карточке"
 
         fw_results.append(
             f"  ↳ Маркет: {market_status} | Еда: {eda_status} | Tilda: {tilda_status}"
@@ -2024,6 +2031,27 @@ async def execute_publication(callback: types.CallbackQuery, state: FSMContext):
         # Состав — в базу: нужен для полной пересборки карточки при смене цены (28.11)
         if not is_plant:
             set_product_consist(full_art, consist)
+
+    # Модификации размеров на единой карточке Tilda (мульти-размер, 05.12)
+    if variations and len(variations) > 1 and not is_mono and not is_plant:
+        variants_payload = []
+        for var in variations:
+            pp = calculate_platform_prices(var["base_price"], root_cat)
+            variants_payload.append({
+                "label": var["label"],
+                "price": pp["tilda"],
+                "sku": f"{base_article}-{clean_label(var['label'])}",
+                "title": f"Букет «{name}»"[:190],
+            })
+        if public_base:
+            csv_rel = f"_import/{base_article}.csv"
+            v_status = await tilda_catalog.add_size_variants(
+                config.tilda_project_id, base_article, variants_payload,
+                config.db_path.parent / "photos" / csv_rel,
+                f"{public_base}/photos/{csv_rel}")
+        else:
+            v_status = "пропущено: нет PUBLIC_BASE_URL"
+        fw_results.append(f"🧩 Tilda размеры: {esc(v_status)}")
 
     shutil.rmtree(temp_work_dir, ignore_errors=True)
 
