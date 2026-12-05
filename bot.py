@@ -39,6 +39,7 @@ from media_processor import mute_video_async, compress_video_async, ensure_jpeg
 from market_api import YandexMarketClient, YandexMarketError
 from eda_csv import EdaCsvManager, build_eda_row
 from tilda_mcp import TildaCatalog
+from smm_hook import notify_smm_bot
 from states import ProductCreationFSM, HideFSM, SyncFSM, VideoFSM
 from keyboards import get_main_reply_keyboard, TILDA_SECTIONS
 import handlers_menu
@@ -146,6 +147,20 @@ async def start_photo_server() -> None:
             headers={"Content-Disposition": "attachment; filename=eda_catalog.csv"}
         )
 
+    async def api_products_handler(request: web.Request) -> web.Response:
+        """Список последних товаров для SMM-бота. Авторизация — X-Hook-Token."""
+        from db import get_recent_products
+        token = os.environ.get("SMM_HOOK_TOKEN", "").strip()
+        if not token:
+            return web.json_response({"ok": False, "error": "not configured"}, status=503)
+        if request.headers.get("X-Hook-Token") != token:
+            return web.json_response({"ok": False, "error": "forbidden"}, status=403)
+        try:
+            limit = min(int(request.query.get("limit", "10")), 50)
+        except ValueError:
+            limit = 10
+        return web.json_response(await asyncio.to_thread(get_recent_products, limit))
+
     photos_root = config.db_path.parent / "photos"
     photos_root.mkdir(parents=True, exist_ok=True)
     app = web.Application()
@@ -153,6 +168,7 @@ async def start_photo_server() -> None:
     app.router.add_get("/feed.xml", yb_feed_handler)
     app.router.add_get("/avito.xml", avito_feed_handler)
     app.router.add_get("/eda.csv", eda_csv_handler)
+    app.router.add_get("/api/products", api_products_handler)
     app.router.add_get("/", lambda r: web.Response(text="ok"))
     runner = web.AppRunner(app)
     await runner.setup()
@@ -1686,6 +1702,8 @@ async def execute_publication(callback: types.CallbackQuery, state: FSMContext):
     style_word = "нежных" if any(w in color for w in ("Неж", "Розов", "Крем", "Бел")) else "насыщенных"
 
     fw_results = []
+    hook_variations: List[Dict[str, Any]] = []
+    hook_composition = ""
     for var in variations:
         full_art = f"{base_article}-{clean_label(var['label'])}"
         # Чистый состав для покупателя: без упаковки/лент, с человекочитаемыми названиями
@@ -1708,12 +1726,16 @@ async def execute_publication(callback: types.CallbackQuery, state: FSMContext):
             market_name = build_marketplace_title(name, color, dpos, limit=256,
                                                   market_style=True, size_label=var["label"])
         platform_prices = calculate_platform_prices(var["base_price"], root_cat)
+        hook_variations.append({"label": var["label"],
+                                "tilda_price": platform_prices["tilda"]})
 
         consist = [
             {"name": p["name"], "quantity": int(p["qty"]), "measure": 1}
             for p in dpos
         ] or [{"name": name, "quantity": 1, "measure": 1}]
         composition_text = ", ".join(f"{p['name']} — {int(p['qty'])} шт" for p in dpos) or name
+        if not hook_composition:
+            hook_composition = composition_text
 
         dims = var.get("dims") or ""
         m_dims = re.match(r"(\d+)\s*[*x×]\s*(\d+)", dims)
@@ -1947,6 +1969,19 @@ async def execute_publication(callback: types.CallbackQuery, state: FSMContext):
             set_product_consist(full_art, consist)
 
     shutil.rmtree(temp_work_dir, ignore_errors=True)
+
+    # Уведомление SMM-бота: черновик поста с кнопками площадок владелице.
+    # Не блокирует отчёт: фоновая задача, ошибки только в лог (smm_hook.py).
+    if uploaded_photo_urls and hook_variations:
+        asyncio.create_task(notify_smm_bot({
+            "article": base_article,
+            "name": name,
+            "category": root_cat,
+            "color": color,
+            "composition": hook_composition,
+            "photo_urls": uploaded_photo_urls,
+            "variations": hook_variations,
+        }))
 
     fw_summary = "\n".join([f"• {esc(r)}" for r in fw_results])
     sheets_note = "" if sheets_ok else "\n⚠️ Запись в Google-таблицу не удалась (см. логи)"
