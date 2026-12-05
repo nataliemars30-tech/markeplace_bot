@@ -274,7 +274,7 @@ def get_recent_products(limit: int = 50) -> List[Dict[str, Any]]:
         cursor = conn.cursor()
         cursor.execute("""
             SELECT base_article, full_article, root_category, name, variation,
-                   price, cover_url, all_photos_json, created_at
+                   price, cover_url, all_photos_json, okpd2_code, created_at
             FROM products ORDER BY id DESC LIMIT ?;
         """, (limit,))
         return [dict(row) for row in cursor.fetchall()]

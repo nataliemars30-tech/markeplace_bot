@@ -183,12 +183,25 @@ async def start_photo_server() -> None:
                             if sku.startswith(base + "-") or sku == base:
                                 uid = u
                                 break
+                # цены и коды — чтобы потребители (Кими Клау/Еда/SMM) не собирали по кругу
+                try:
+                    from platform_rules import calculate_platform_prices, get_okpd2_code
+                    prices = calculate_platform_prices(float(p.get("price") or 0),
+                                                       p.get("root_category") or "")
+                    okpd2 = get_okpd2_code(p.get("name") or "")
+                except Exception:
+                    prices, okpd2 = {}, {}
                 out.append({
                     "article": p["full_article"],
                     "name": p["name"],
                     "variation": p.get("variation") or "",
                     "root_category": p.get("root_category") or "",
                     "base_price": p.get("price"),
+                    "prices": {k: prices.get(k) for k in
+                               ("tilda", "flowwow", "yandex_eda", "yandex_market")},
+                    "okpd2_code": p.get("okpd2_code") or okpd2.get("code", ""),
+                    "okpd2_name": okpd2.get("name", ""),
+                    "tnved": okpd2.get("tnved", ""),
                     "tilda_url": f"https://ren-flowers.ru/tproduct/{uid}" if uid else "",
                     "photos": photos,
                     "created_at": str(p.get("created_at") or ""),
