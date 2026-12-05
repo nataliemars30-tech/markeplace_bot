@@ -173,7 +173,16 @@ async def start_photo_server() -> None:
                     photos = json.loads(p.get("all_photos_json") or "[]")
                 except Exception:
                     photos = []
+                # точное совпадение по артикулу; для мульти-размера (одна карточка
+                # Тильды на все размеры, 05.12) — фолбэк по базовому артикулу
                 uid = sku_uid.get(p["full_article"])
+                if not uid:
+                    base = (p.get("base_article") or "").strip()
+                    if base:
+                        for sku, u in sku_uid.items():
+                            if sku.startswith(base + "-") or sku == base:
+                                uid = u
+                                break
                 out.append({
                     "article": p["full_article"],
                     "name": p["name"],
