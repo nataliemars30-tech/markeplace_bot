@@ -146,9 +146,9 @@ async def start_photo_server() -> None:
             return web.Response(text=products_cache["json"],
                                 content_type="application/json", charset="utf-8")
         try:
-            from db import get_recent_products
+            from db import get_recent_products_full
             from tilda_mcp import TildaMCPClient
-            items = get_recent_products(50)
+            items = get_recent_products_full(50)
             # Карта sku -> uid по каталогу Tilda (точное совпадение по артикулу)
             sku_uid = {}
             try:
@@ -191,6 +191,11 @@ async def start_photo_server() -> None:
                     okpd2 = get_okpd2_code(p.get("name") or "")
                 except Exception:
                     prices, okpd2 = {}, {}
+                # ОКПД2 — с точками (формат PickerApp/Еды: «01.19.21.190», 05.12)
+                raw_code = str(p.get("okpd2_code") or okpd2.get("code") or "")
+                digits = re.sub(r"\D", "", raw_code)
+                dotted = (f"{digits[0:2]}.{digits[2:4]}.{digits[4:6]}.{digits[6:9]}"
+                          if len(digits) == 9 else raw_code)
                 out.append({
                     "article": p["full_article"],
                     "name": p["name"],
@@ -199,7 +204,7 @@ async def start_photo_server() -> None:
                     "base_price": p.get("price"),
                     "prices": {k: prices.get(k) for k in
                                ("tilda", "flowwow", "yandex_eda", "yandex_market")},
-                    "okpd2_code": p.get("okpd2_code") or okpd2.get("code", ""),
+                    "okpd2_code": dotted,
                     "okpd2_name": okpd2.get("name", ""),
                     "tnved": okpd2.get("tnved", ""),
                     "tilda_url": f"https://ren-flowers.ru/tproduct/{uid}" if uid else "",

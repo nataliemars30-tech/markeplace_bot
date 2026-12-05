@@ -268,8 +268,10 @@ def save_product_variation(
         conn.commit()
 
 
-def get_recent_products(limit: int = 50) -> List[Dict[str, Any]]:
-    """Последние товары (для /products.json — связка с SMM-ботом и Кими Клау)."""
+def get_recent_products_full(limit: int = 50) -> List[Dict[str, Any]]:
+    """Последние товары с полными полями (для /products.json — Кими Клау, Еда, SMM).
+    Отдельное имя: get_recent_products ниже — версия SMM-эндпоинта /api/products
+    (05.12: дубликат имени затенял эту функцию, created_at терялся)."""
     with get_connection() as conn:
         cursor = conn.cursor()
         cursor.execute("""
