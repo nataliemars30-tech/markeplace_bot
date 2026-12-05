@@ -147,7 +147,9 @@ def generate_marketplace_description(
 
     lead_geo = "" if market else " в Санкт-Петербурге"
     br = "<br><br>" if market else "\n\n"
-    is_winter = root_cat == "Зимние букеты" or "зимн" in (color_or_season or "").lower()
+    is_winter = (root_cat == "Зимние букеты"
+                 or "зимн" in (color_or_season or "").lower()
+                 or any(w in (bouquet_name or "").lower() for w in ("зимн", "новогод", "рождеств")))
     if is_winter:
         occasion_text = (
             f"{'🎄 ' if not market else ''}Идеальный подарок на Новый год и Рождество: тёплый зимний "
