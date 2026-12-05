@@ -1820,10 +1820,10 @@ async def execute_publication(callback: types.CallbackQuery, state: FSMContext):
         else:
             fw_desc = generate_marketplace_description(
                 name, "mono" if is_mono else "author", color,
-                var.get("positions", []), packaging_label)
+                var.get("positions", []), packaging_label, root_cat=root_cat)
             market_desc = generate_marketplace_description(
                 name, "mono" if is_mono else "author", color,
-                var.get("positions", []), packaging_label, platform="market")
+                var.get("positions", []), packaging_label, platform="market", root_cat=root_cat)
         fw_status = "создан"
         fw_id = "—"
         try:
