@@ -1529,6 +1529,127 @@ def parse_author_caption(caption: str, sizes_mode: str):
     return name, variations
 
 
+# ------------------ Виджет цены (Bot API 10.4, 06.12) ------------------
+_price_widget_state: Dict[tuple, Dict[str, Any]] = {}
+
+
+async def _tg_api(method: str, **params) -> Dict[str, Any]:
+    """Сырой вызов Bot API (для методов 10.4, которых нет в aiogram)."""
+    import httpx
+    async with httpx.AsyncClient(timeout=30) as cl:
+        r = await cl.post(f"https://api.telegram.org/bot{config.telegram_bot_token}/{method}",
+                          json=params)
+        try:
+            return r.json()
+        except Exception:
+            return {"ok": False, "description": r.text[:200]}
+
+
+async def _send_price_widget(message: types.Message, article: str) -> None:
+    """«цена АРТИКУЛ» без суммы — интерактивный виджет с кнопками шага."""
+    rec = get_product_by_article(article)
+    if not rec:
+        variants = get_variation_articles(article)
+        if len(variants) == 1:
+            article = variants[0]
+            rec = get_product_by_article(article)
+        elif variants:
+            await message.reply(f"У <b>{esc(article)}</b> несколько размеров: "
+                                f"{esc(', '.join(variants))}.\nУкажите полный артикул.",
+                                parse_mode="HTML")
+            return
+        else:
+            await message.reply(f"⚠️ Артикул {esc(article)} не найден в локальной базе.",
+                                parse_mode="HTML")
+            return
+    base = int(rec.get("price") or 0)
+    if base <= 0:
+        await message.reply(f"⚠️ Не знаю текущую базу. Укажите сумму: <code>цена {article} 6500</code>",
+                            parse_mode="HTML")
+        return
+    mult = 1.4 if rec["root_category"] in ("Растения", "Зимние букеты") else 1.5
+    from price_widget import PRICE_WIDGET_HTML, widget_state
+    st = widget_state(base, mult, f"{rec['name']} ({article})")
+    d = await _tg_api("sendWidget", chat_id=message.chat.id, html=PRICE_WIDGET_HTML,
+                      caption=f"💰 Цена: {rec['name']} ({article})",
+                      chat_data=json.dumps(st, ensure_ascii=False), allow_queries=True)
+    if d.get("ok"):
+        mid = d["result"]["message_id"]
+        _price_widget_state[(message.chat.id, mid)] = {
+            "article": article, "base": base, "mult": mult, "name": rec["name"]}
+    else:
+        await message.reply(f"⚠️ Виджет не отправился: {esc(str(d.get('description'))[:120])}\n"
+                            f"По-старому: <code>цена {article} {base}</code>", parse_mode="HTML")
+
+
+@dp.update()
+async def widget_query_handler(update: types.Update):
+    """Апдейты widget_query (Bot API 10.4): aiogram их не знает — берём из extra."""
+    q = (update.model_extra or {}).get("widget_query")
+    if not q:
+        return None  # обычный апдейт — дальше штатным обработчикам
+    user_id = (q.get("from") or {}).get("id")
+    if config.allowed_tg_ids and user_id not in config.allowed_tg_ids:
+        return True
+    chat_id, mid, data = (q.get("chat") or {}).get("id"), q.get("message_id"), (q.get("data") or "")
+    key = (chat_id, mid)
+    st = _price_widget_state.get(key)
+    from price_widget import widget_state
+
+    async def answer(payload=None):
+        params = {"widget_query_id": q["id"]}
+        if payload is not None:
+            params["data"] = json.dumps(payload, ensure_ascii=False)
+        await _tg_api("answerWidgetQuery", **params)
+
+    async def push(state_dict):
+        await _tg_api("editMessageWidgetData", chat_id=chat_id, message_id=mid,
+                      chat_data=json.dumps(state_dict, ensure_ascii=False))
+
+    if not st:
+        await push({"cancelled": True})
+        await answer({"cancelled": True})
+        return True
+
+    title = f"{st['name']} ({st['article']})"
+    if data.startswith("d:"):
+        try:
+            delta = int(data[2:])
+        except ValueError:
+            delta = 0
+        st["base"] = max(100, st["base"] + delta)
+        ns = widget_state(st["base"], st["mult"], title)
+        await push(ns)
+        await answer(ns)
+    elif data == "cancel":
+        await push({"cancelled": True})
+        await answer({"cancelled": True})
+        _price_widget_state.pop(key, None)
+    elif data == "apply":
+        rec = get_product_by_article(st["article"])
+        if not rec:
+            await push({"cancelled": True})
+            await answer({"cancelled": True})
+            return True
+        work = widget_state(st["base"], st["mult"], title, done="⏳ Применяю на площадках…")
+        await answer(work)   # ответ в пределах 15 с, работа — после
+        await push(work)
+        try:
+            results = await apply_price_everywhere(st["article"], st["base"], rec)
+            short = " · ".join(f"{name} {'✅' if '✅' in text else '⚠️'}"
+                               for name, text in results)
+            final = widget_state(st["base"], st["mult"], title,
+                                 done=f"Готово, база {st['base']} ₽: {short}")
+        except Exception as e:
+            final = widget_state(st["base"], st["mult"], title,
+                                 done=f"⚠️ Ошибка: {str(e)[:100]}")
+        await push(final)
+        _price_widget_state.pop(key, None)
+    else:
+        await answer(None)
+    return True
+
+
 # ------------------ Изменение цены на всех площадках ------------------
 def eda_title_candidates(rec: Dict[str, Any]) -> List[str]:
     """Ожидаемые начала названий строки в CSV Еды для этого товара."""
@@ -1601,10 +1722,14 @@ def build_fw_update_item(cur: Dict[str, Any], rec: Dict[str, Any], new_price: in
 @dp.message(F.text.regexp(r"(?i)^цена\s+\S"))
 async def start_price_change(message: types.Message):
     parts = (message.text or "").split()
+    if len(parts) == 2:
+        await _send_price_widget(message, parts[1].upper())
+        return
     if len(parts) != 3 or not parts[2].isdigit() or int(parts[2]) <= 0:
         await message.reply(
-            "Формат: <code>цена REN-025-M 6500</code>\n"
-            "6500 — новая <b>базовая</b> цена; по площадкам разведу по формулам "
+            "Формат: <code>цена REN-025-M 6500</code> — сразу применить,\n"
+            "или <code>цена REN-025-M</code> — интерактивный виджет с кнопками.\n"
+            "Сумма — новая <b>базовая</b> цена; по площадкам разведу по формулам "
             "(Тильда ×1.1, Еда ×1.3, Маркет ×1.5, Flowwow (база+150)×1.5, растения ×1.4).",
             parse_mode="HTML")
         return
@@ -1646,17 +1771,11 @@ async def price_cancel(callback: types.CallbackQuery):
 
 
 @dp.callback_query(F.data.startswith("priceok:"))
-async def apply_price_change(callback: types.CallbackQuery):
-    _, article, base_s = callback.data.split(":")
-    base = int(base_s)
-    rec = get_product_by_article(article)
-    if not rec:
-        await callback.message.edit_text(f"⚠️ {article} не найден в базе.")
-        return
-    await callback.message.edit_reply_markup(reply_markup=None)
-    status_msg = await callback.message.answer(f"⏳ Меняю цену <b>{article}</b>...", parse_mode="HTML")
+async def apply_price_everywhere(article: str, base: int, rec: Dict[str, Any]) -> List[tuple]:
+    """Применение базовой цены на всех площадках. Возвращает [(площадка, статус-строка)].
+    Используется текстовой командой и виджетом цены (06.12)."""
     prices = calculate_platform_prices(base, rec["root_category"])
-    lines = []
+    out = []
 
     # --- Flowwow (update = полная замена карточки: пересобираем из листинга + состава) ---
     try:
@@ -1669,9 +1788,9 @@ async def apply_price_change(callback: types.CallbackQuery):
         cur2 = await fw_client.get_product(offer_id=article)
         got = int(float(cur2["price"])) if cur2 and cur2.get("price") else None
         mark = "✅" if got == prices["flowwow"] else f"⚠️ чтение вернуло {got}"
-        lines.append(f"Flowwow: {prices['flowwow']} ₽ {mark}")
+        out.append(("Flowwow", f"{prices['flowwow']} ₽ {mark}"))
     except Exception as e:
-        lines.append(f"Flowwow: ❌ {esc(str(e)[:120])}")
+        out.append(("Flowwow", f"❌ {esc(str(e)[:120])}"))
 
     # --- Яндекс Маркет ---
     try:
@@ -1679,24 +1798,38 @@ async def apply_price_change(callback: types.CallbackQuery):
         await asyncio.sleep(2)
         got = await market_client.get_price(article)
         mark = "✅" if got == prices["yandex_market"] else f"⚠️ чтение вернуло {got}"
-        lines.append(f"Маркет: {prices['yandex_market']} ₽ {mark}")
+        out.append(("Маркет", f"{prices['yandex_market']} ₽ {mark}"))
     except Exception as e:
-        lines.append(f"Маркет: ❌ {esc(str(e)[:100])}")
+        out.append(("Маркет", f"❌ {esc(str(e)[:100])}"))
 
     # --- Tilda ---
     tstatus = await tilda_catalog.update_price(config.tilda_project_id, article, prices["tilda"])
-    lines.append(f"Tilda: {prices['tilda']} ₽ {'✅' if tstatus == 'ок' else esc(tstatus)}")
+    out.append(("Tilda", f"{prices['tilda']} ₽ {'✅' if tstatus == 'ок' else esc(tstatus)}"))
 
     # --- Яндекс Еда (CSV) ---
     n = eda_csv.update_price(eda_title_candidates(rec), prices["yandex_eda"])
-    lines.append(f"Еда (CSV): {prices['yandex_eda']} ₽ — строк: {n}" if n
-                 else "Еда (CSV): ⚠️ строка не найдена")
+    out.append(("Еда", f"{prices['yandex_eda']} ₽ — строк: {n}" if n
+               else "⚠️ строка не найдена"))
 
     # --- Локальная база и Google-таблица ---
     update_product_base_price(article, base)
     sheet_ok = sheets_mgr.update_prices(rec["root_category"], article, prices)
-    lines.append(f"Таблица: {'✅' if sheet_ok else '⚠️ строка не найдена'}")
+    out.append(("Таблица", "✅" if sheet_ok else "⚠️ строка не найдена"))
+    return out
 
+
+@dp.callback_query(F.data.startswith("priceok:"))
+async def apply_price_change(callback: types.CallbackQuery):
+    _, article, base_s = callback.data.split(":")
+    base = int(base_s)
+    rec = get_product_by_article(article)
+    if not rec:
+        await callback.message.edit_text(f"⚠️ {article} не найден в базе.")
+        return
+    await callback.message.edit_reply_markup(reply_markup=None)
+    status_msg = await callback.message.answer(f"⏳ Меняю цену <b>{article}</b>...", parse_mode="HTML")
+    results = await apply_price_everywhere(article, base, rec)
+    lines = [f"{name}: {text}" for name, text in results]
     await status_msg.edit_text(
         f"💰 <b>{esc(rec['name'])}</b> ({article}) — базовая {base} ₽\n\n" + "\n".join(lines),
         parse_mode="HTML")
