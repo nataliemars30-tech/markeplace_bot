@@ -106,7 +106,16 @@ def build_eda_row(*, name: str, variation_label: str, is_mono: bool,
         height = height_cm or dims_h
     weight = 1000  # всегда 1 кг (правило владельца)
 
-    consist_str = ",".join(f"{p['name']}:{int(p['qty'])}" for p in positions)
+    # Состав — СТРОГО словарные названия Еды (справочник PickerApp): сырые сорта
+    # МойСклада («Нобилис М») импорт отклоняет. Нормализация — как в bulk_eda.py
+    # (06.12: раньше это вручную делал Кими Клау, ~3 мин на товар).
+    from bulk_eda import to_eda_dpos, eda_component
+    raw_pairs = [(str(p.get("name", "")), int(p.get("qty", 1))) for p in positions]
+    normalized = to_eda_dpos(raw_pairs)
+    if normalized:
+        consist_str = ",".join(f"{c}:{q}" for c, q in normalized)
+    else:
+        consist_str = ",".join(f"{p['name']}:{int(p['qty'])}" for p in positions)
     if not consist_str and is_plant:
         # Справочник Еды — про срезанные цветы; для растений ближайшие компоненты
         low = name.lower()

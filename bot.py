@@ -196,6 +196,19 @@ async def start_photo_server() -> None:
                 digits = re.sub(r"\D", "", raw_code)
                 dotted = (f"{digits[0:2]}.{digits[2:4]}.{digits[4:6]}.{digits[6:9]}"
                           if len(digits) == 9 else raw_code)
+                # Словарный состав Еды — чтобы Кими Клау не переводил сорта вручную (06.12)
+                eda_comp, eda_unmapped = "", []
+                try:
+                    from db import get_product_consist
+                    from bulk_eda import to_eda_dpos, eda_component
+                    consist = get_product_consist(p["full_article"]) or []
+                    pairs = [(str(c.get("name", "")),
+                              int(c.get("quantity") or c.get("val") or 1)) for c in consist]
+                    norm = to_eda_dpos(pairs)
+                    eda_comp = ",".join(f"{c}:{q}" for c, q in norm)
+                    eda_unmapped = [n for n, _ in pairs if n and not eda_component(n)]
+                except Exception:
+                    pass
                 out.append({
                     "article": p["full_article"],
                     "name": p["name"],
@@ -207,6 +220,8 @@ async def start_photo_server() -> None:
                     "okpd2_code": dotted,
                     "okpd2_name": okpd2.get("name", ""),
                     "tnved": okpd2.get("tnved", ""),
+                    "eda_composition": eda_comp,
+                    "eda_unmapped": eda_unmapped,
                     "tilda_url": f"https://ren-flowers.ru/tproduct/{uid}" if uid else "",
                     "photos": photos,
                     "created_at": str(p.get("created_at") or ""),
@@ -2282,6 +2297,41 @@ async def avito_disk_sync():
         await asyncio.sleep(3600)
 
 
+async def widget_probe():
+    """Раз в неделю проверяет, переоткрыл ли Telegram HTML-виджеты для ботов
+    (Bot API 10.4, 09.11.2026; заблокированы 13.11 после инцидента QuickJS).
+    При открытии — одно уведомление владелице и остановка зонда."""
+    import httpx
+    await asyncio.sleep(300)
+    while True:
+        try:
+            uid = next(iter(config.allowed_tg_ids), None)
+            if uid:
+                async with httpx.AsyncClient(timeout=20) as cl:
+                    r = await cl.post(
+                        f"https://api.telegram.org/bot{config.telegram_bot_token}/sendWidget",
+                        json={"chat_id": uid, "html": "<b>probe</b>"})
+                    d = r.json()
+                low = json.dumps(d, ensure_ascii=False).lower()
+                blocked = any(w in low for w in ("not allowed", "unknown", "not found",
+                                                 "forbidden", "unavailable"))
+                if d.get("ok") or not blocked:
+                    for admin in config.allowed_tg_ids:
+                        try:
+                            await bot.send_message(
+                                admin,
+                                "🧩 Telegram переоткрыл HTML-виджеты для ботов! "
+                                "Можно делать прототипы (виджет цены, превью SMM). "
+                                "Скажи Кими — он соберёт.")
+                        except Exception:
+                            pass
+                    logger.info("widget_probe: виджеты доступны, зонд остановлен")
+                    return
+        except Exception as e:
+            logger.warning(f"widget_probe: {e}")
+        await asyncio.sleep(7 * 24 * 3600)
+
+
 async def main():
     logger.info("Инициализация локальной базы SQLite...")
     init_db()
@@ -2311,6 +2361,8 @@ async def main():
     asyncio.create_task(top18_watchdog())
     logger.info("Запуск синхронизации фида Авито на Диск...")
     asyncio.create_task(avito_disk_sync())
+    logger.info("Запуск зонда виджетов Telegram...")
+    asyncio.create_task(widget_probe())
     if os.environ.get("WEEKLY_REPORT", "off").lower() in ("on", "1", "yes"):
         logger.info("Запуск еженедельного отчёта (пн 10:00 СПб)...")
         asyncio.create_task(weekly_report_task())
