@@ -89,6 +89,55 @@ async def menu_button_any_state(message: types.Message, state: FSMContext):
     else:  # «Назад»
         await message.answer("Главное меню:", reply_markup=get_main_reply_keyboard())
 
+# Команда цены — из ЛЮБОГО состояния (06.12: мастер загрузки перехватывал
+# «цена …» своим обработчиком текста). Состояние НЕ очищаем — мастер живёт дальше.
+@dp.message(Command("цена", "price"))
+@dp.message(F.text.regexp(r"(?i)^цена\s+\S"))
+async def start_price_change(message: types.Message):
+    parts = (message.text or "").split()
+    if len(parts) == 2:
+        await _send_price_widget(message, parts[1].upper())
+        return
+    if len(parts) != 3 or not parts[2].isdigit() or int(parts[2]) <= 0:
+        await message.reply(
+            "Формат: <code>цена REN-025-M 6500</code> — сразу применить,\n"
+            "или <code>цена REN-025-M</code> — интерактивный виджет с кнопками.\n"
+            "Сумма — новая <b>базовая</b> цена; по площадкам разведу по формулам "
+            "(Тильда ×1.1, Еда ×1.3, Маркет ×1.5, Flowwow (база+150)×1.5, растения ×1.4).",
+            parse_mode="HTML")
+        return
+    article, base = parts[1].upper(), int(parts[2])
+    rec = get_product_by_article(article)
+    if not rec:
+        variants = get_variation_articles(article)
+        if len(variants) == 1:
+            article = variants[0]
+            rec = get_product_by_article(article)
+        elif variants:
+            await message.reply(
+                f"У <b>{esc(article)}</b> несколько размеров: {esc(', '.join(variants))}.\n"
+                "Укажите полный артикул.", parse_mode="HTML")
+            return
+        else:
+            await message.reply(f"⚠️ Артикул {esc(article)} не найден в локальной базе бота.",
+                                parse_mode="HTML")
+            return
+    prices = calculate_platform_prices(base, rec["root_category"])
+    old_base = rec.get("price")
+    kb = InlineKeyboardMarkup(inline_keyboard=[[
+        InlineKeyboardButton(text="✅ Применить", callback_data=f"priceok:{article}:{base}"),
+        InlineKeyboardButton(text="❌ Отмена", callback_data="pricecancel")]])
+    await message.answer(
+        f"💰 <b>{esc(rec['name'])}</b> ({article})\n"
+        f"Базовая: {f'{old_base:.0f}' if old_base else '—'} → <b>{base}</b> ₽\n\n"
+        f"Flowwow: {prices['flowwow']} ₽\n"
+        f"Маркет: {prices['yandex_market']} ₽\n"
+        f"Tilda: {prices['tilda']} ₽\n"
+        f"Еда (CSV): {prices['yandex_eda']} ₽\n\n"
+        "Применить на всех площадках?",
+        reply_markup=kb, parse_mode="HTML")
+
+
 yd_client = YandexDiskClient()
 ms_client = MoySkladClient()
 fw_client = FlowwowClient()
@@ -1718,62 +1767,14 @@ def build_fw_update_item(cur: Dict[str, Any], rec: Dict[str, Any], new_price: in
     return item
 
 
-@dp.message(Command("цена", "price"))
-@dp.message(F.text.regexp(r"(?i)^цена\s+\S"))
-async def start_price_change(message: types.Message):
-    parts = (message.text or "").split()
-    if len(parts) == 2:
-        await _send_price_widget(message, parts[1].upper())
-        return
-    if len(parts) != 3 or not parts[2].isdigit() or int(parts[2]) <= 0:
-        await message.reply(
-            "Формат: <code>цена REN-025-M 6500</code> — сразу применить,\n"
-            "или <code>цена REN-025-M</code> — интерактивный виджет с кнопками.\n"
-            "Сумма — новая <b>базовая</b> цена; по площадкам разведу по формулам "
-            "(Тильда ×1.1, Еда ×1.3, Маркет ×1.5, Flowwow (база+150)×1.5, растения ×1.4).",
-            parse_mode="HTML")
-        return
-    article, base = parts[1].upper(), int(parts[2])
-    rec = get_product_by_article(article)
-    if not rec:
-        variants = get_variation_articles(article)
-        if len(variants) == 1:
-            article = variants[0]
-            rec = get_product_by_article(article)
-        elif variants:
-            await message.reply(
-                f"У <b>{esc(article)}</b> несколько размеров: {esc(', '.join(variants))}.\n"
-                "Укажите полный артикул.", parse_mode="HTML")
-            return
-        else:
-            await message.reply(f"⚠️ Артикул {esc(article)} не найден в локальной базе бота.",
-                                parse_mode="HTML")
-            return
-    prices = calculate_platform_prices(base, rec["root_category"])
-    old_base = rec.get("price")
-    kb = InlineKeyboardMarkup(inline_keyboard=[[
-        InlineKeyboardButton(text="✅ Применить", callback_data=f"priceok:{article}:{base}"),
-        InlineKeyboardButton(text="❌ Отмена", callback_data="pricecancel")]])
-    await message.answer(
-        f"💰 <b>{esc(rec['name'])}</b> ({article})\n"
-        f"Базовая: {f'{old_base:.0f}' if old_base else '—'} → <b>{base}</b> ₽\n\n"
-        f"Flowwow: {prices['flowwow']} ₽\n"
-        f"Маркет: {prices['yandex_market']} ₽\n"
-        f"Tilda: {prices['tilda']} ₽\n"
-        f"Еда (CSV): {prices['yandex_eda']} ₽\n\n"
-        "Применить на всех площадках?",
-        reply_markup=kb, parse_mode="HTML")
-
-
 @dp.callback_query(F.data == "pricecancel")
 async def price_cancel(callback: types.CallbackQuery):
     await callback.message.edit_text("❌ Изменение цены отменено.")
 
 
-@dp.callback_query(F.data.startswith("priceok:"))
 async def apply_price_everywhere(article: str, base: int, rec: Dict[str, Any]) -> List[tuple]:
     """Применение базовой цены на всех площадках. Возвращает [(площадка, статус-строка)].
-    Используется текстовой командой и виджетом цены (06.12)."""
+    Используется текстовой командой и виджетом цены (06.12). НЕ хэндлер."""
     prices = calculate_platform_prices(base, rec["root_category"])
     out = []
 
