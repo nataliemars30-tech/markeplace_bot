@@ -2234,13 +2234,52 @@ async def build_weekly_report() -> str:
     except Exception as e:
         lines.append(f"<b>Яндекс Маркет</b>: ошибка сбора ({esc(str(e))[:60]})")
 
+    # --- Яндекс Еда (API отчётов, JWT от поддержки; добавлено 06.12) ---
+    try:
+        if not config.yandex_eda_token:
+            lines.append("<b>Яндекс Еда</b>: не задан YANDEX_EDA_TOKEN в Variables Railway")
+        else:
+            async def _eda_stats(dfrom, dto):
+                import httpx as _hx
+                import csv as _csv
+                import io as _io
+                url = ("https://pickerapp.eda.yandex.ru/partner/v1/orders/export"
+                       f"?startDate={dfrom:%Y-%m-%d}&endDate={dto:%Y-%m-%d}")
+                async with _hx.AsyncClient(timeout=40) as cl:
+                    r = await cl.get(url, headers={
+                        "Authorization": f"Bearer {config.yandex_eda_token}"})
+                rows = list(_csv.DictReader(_io.StringIO(r.text.lstrip("\ufeff"))))
+                done = [x for x in rows if (x.get("Статус заказа") or "").lower() == "done"]
+                canc = [x for x in rows if (x.get("Статус заказа") or "").lower() == "canceled"]
+                rev = 0.0
+                for x in done:
+                    raw = (x.get("Сумма заказа после сборки")
+                           or x.get("Сумма заказа в момент его создания") or "0")
+                    try:
+                        rev += float(str(raw).replace(",", "."))
+                    except ValueError:
+                        pass
+                return len(rows), len(done), len(canc), rev
+
+            cur_t, cur_d, cur_c, cur_rev = await _eda_stats(week_ago, now)
+            prev_t, prev_d, prev_c, prev_rev = await _eda_stats(two_weeks_ago, week_ago)
+            cancel_pct = f"{cur_c / cur_t * 100:.0f}%" if cur_t else "—"
+            lines.append(f"<b>Яндекс Еда</b>: заказов {_delta(cur_t, prev_t)}, "
+                         f"выручка {_delta(int(cur_rev), int(prev_rev), ' ₽')}, "
+                         f"отмен: {cur_c} ({cancel_pct})")
+            if cur_t >= 3 and cur_c / cur_t >= 0.3:
+                findings.append(f"Яндекс Еда: отменено {cur_c} из {cur_t} заказов — "
+                                "проверьте причины в кабинете (отмены режут видимость магазина).")
+    except Exception as e:
+        lines.append(f"<b>Яндекс Еда</b>: ошибка сбора ({esc(str(e))[:60]})")
+
     lines.append("")
     lines.append("<b>Выводы недели:</b>")
     if findings:
         lines += [f"• {f}" for f in findings]
     else:
         lines.append("• Критичных отклонений нет, держим курс.")
-    lines.append("\n<i>Еда и Яндекс Бизнес — без API: пришлите скрины статистики, добавлю в разбор.</i>")
+    lines.append("\n<i>Яндекс Бизнес — без API: пришлите скрины статистики, добавлю в разбор.</i>")
     return "\n".join(lines)
 
 

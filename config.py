@@ -24,6 +24,9 @@ class Settings(BaseSettings):
     # Яндекс Маркет
     yandex_market_api_key: str = Field("", alias="YANDEX_MARKET_API_KEY")
 
+    # Яндекс Еда — API отчётов (JWT от поддержки Еды, срок 6 мес.)
+    yandex_eda_token: str = Field("", alias="YANDEX_EDA_TOKEN")
+
     # Tilda MCP (Профиль -> Ключи MCP)
     tilda_mcp_token: str = Field("", alias="TILDA_MCP_TOKEN")
     tilda_project_id: int = Field(13756635, alias="TILDA_PROJECT_ID")
