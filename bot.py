@@ -2485,9 +2485,9 @@ async def widget_probe():
                         f"https://api.telegram.org/bot{config.telegram_bot_token}/sendWidget",
                         json={"chat_id": uid, "html": "<b>probe</b>"})
                     d = r.json()
-                low = json.dumps(d, ensure_ascii=False).lower()
+                low = json.dumps(d, ensure_ascii=False).lower().replace("_", " ")
                 blocked = any(w in low for w in ("not allowed", "unknown", "not found",
-                                                 "forbidden", "unavailable"))
+                                                 "forbidden", "unavailable", "not supported"))
                 if d.get("ok") or not blocked:
                     for admin in config.allowed_tg_ids:
                         try:
