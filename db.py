@@ -33,6 +33,7 @@ def init_db() -> None:
         cursor.execute("INSERT OR IGNORE INTO counters (prefix, current_value) VALUES ('REN-A', 0);") # Доп. товары
         cursor.execute("INSERT OR IGNORE INTO counters (prefix, current_value) VALUES ('REN-P', 0);") # Растения
         cursor.execute("INSERT OR IGNORE INTO counters (prefix, current_value) VALUES ('REN-N', 0);") # Зимние букеты
+        cursor.execute("INSERT OR IGNORE INTO counters (prefix, current_value) VALUES ('REN-NC', 0);") # Новогодние композиции
 
         # Таблица продуктов и вариаций
         cursor.execute("""
@@ -206,7 +207,8 @@ def get_next_article(root_category: str) -> str:
         "Декор": "REN-D",
         "Доп. товары": "REN-A",
         "Растения": "REN-P",
-        "Зимние букеты": "REN-N"
+        "Зимние букеты": "REN-N",
+        "Новогодние композиции": "REN-NC"
     }
     prefix = prefix_map.get(root_category, "REN")
 

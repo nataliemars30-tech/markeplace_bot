@@ -1753,7 +1753,7 @@ def build_fw_update_item(cur: Dict[str, Any], rec: Dict[str, Any], new_price: in
         item["recommendation"] = ("Яркий рассеянный свет; полив после подсыхания "
                                   "верхнего слоя грунта; беречь от сквозняков.")
     else:
-        if item["subCategoryId"] != 454:  # у «Зимних букетов» свой справочник — не шлём
+        if item["subCategoryId"] not in (454, 452):  # новогодние — свой справочник подборок
             item["thematicSelections"] = [1, 150, 48, 53, 40, 32, 39, 33, 34, 102, 159]
         consist = get_product_consist(rec["full_article"])
         if not consist:
@@ -2117,7 +2117,12 @@ async def execute_publication(callback: types.CallbackQuery, state: FSMContext):
         multi_size = len(variations) > 1 and not is_mono and not is_plant
         if not multi_size or var is variations[0]:
             tilda_seo = generate_tilda_seo_and_text(name, dpos)
-            tilda_title = name[:190] if is_plant else f"Букет «{name}»"[:190]
+            if is_plant:
+            tilda_title = name[:190]
+        elif root_cat in ("Композиции", "Новогодние композиции"):
+            tilda_title = f"Композиция «{name}»"[:190]
+        else:
+            tilda_title = f"Букет «{name}»"[:190]
             tilda_status = await tilda_catalog.create_product(
                 project_id=config.tilda_project_id,
                 title=tilda_title,  # размер в названии Tilda не указываем (18.11)
