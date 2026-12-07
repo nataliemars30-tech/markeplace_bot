@@ -2118,11 +2118,11 @@ async def execute_publication(callback: types.CallbackQuery, state: FSMContext):
         if not multi_size or var is variations[0]:
             tilda_seo = generate_tilda_seo_and_text(name, dpos)
             if is_plant:
-            tilda_title = name[:190]
-        elif root_cat in ("Композиции", "Новогодние композиции"):
-            tilda_title = f"Композиция «{name}»"[:190]
-        else:
-            tilda_title = f"Букет «{name}»"[:190]
+                tilda_title = name[:190]
+            elif root_cat in ("Композиции", "Новогодние композиции"):
+                tilda_title = f"Композиция «{name}»"[:190]
+            else:
+                tilda_title = f"Букет «{name}»"[:190]
             tilda_status = await tilda_catalog.create_product(
                 project_id=config.tilda_project_id,
                 title=tilda_title,  # размер в названии Tilda не указываем (18.11)
