@@ -8,6 +8,7 @@
 import asyncio
 import json
 import logging
+import os
 import re
 import uuid
 from pathlib import Path
@@ -124,6 +125,30 @@ class TildaCatalog:
         self.client = TildaMCPClient()
         self._available = bool(self.client.token)
         self.last_report = ""  # детальная авто-проверка последнего товара
+
+    async def get_product_url(self, project_id: int, *skus: str) -> str:
+        """Публичная ссылка на карточку товара на сайте (/tproduct/<id>-<uid>).
+        Нужна для кнопок «Заказать» в сторис Яндекс Бизнеса. Домен сайта —
+        TILDA_SITE_URL (https://site.ru); без него вернёт пустую строку."""
+        if not self._available:
+            return ""
+        domain = os.environ.get("TILDA_SITE_URL", "").strip().rstrip("/")
+        if not domain:
+            return ""
+        try:
+            raw = await self.client.call_tool("store_get_products_list",
+                                              {"projectid": project_id,
+                                               "filter": {"all": skus[0] if skus else ""}})
+            data = json.loads(raw)
+            wanted = {s for s in skus if s}
+            for p in data.get("products") or []:
+                if (p.get("sku") or "") in wanted:
+                    pid, uid = p.get("id"), p.get("uid")
+                    if pid and uid:
+                        return f"{domain}/tproduct/{pid}-{uid}"
+        except Exception as e:
+            logger.warning(f"Tilda get_product_url: {e}")
+        return ""
 
     async def update_price(self, project_id: int, full_article: str, price: int) -> str:
         """Точечное обновление цены товара каталога по SKU (= полному артикулу)."""

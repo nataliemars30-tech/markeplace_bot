@@ -2236,6 +2236,16 @@ async def execute_publication(callback: types.CallbackQuery, state: FSMContext):
 
     shutil.rmtree(temp_work_dir, ignore_errors=True)
 
+    # Ссылка на карточку товара на сайте — для кнопки «Заказать» в сторис Яндекс Бизнеса.
+    tilda_product_url = ""
+    if variations:
+        _first_art = f"{base_article}-{clean_label(variations[0]['label'])}"
+        try:
+            tilda_product_url = await tilda_catalog.get_product_url(
+                config.tilda_project_id, _first_art, base_article)
+        except Exception:
+            tilda_product_url = ""
+
     # Уведомление SMM-бота: черновик поста с кнопками площадок владелице.
     # Не блокирует отчёт: фоновая задача, ошибки только в лог (smm_hook.py).
     if uploaded_photo_urls and hook_variations:
@@ -2247,6 +2257,7 @@ async def execute_publication(callback: types.CallbackQuery, state: FSMContext):
             "composition": hook_composition,
             "photo_urls": uploaded_photo_urls,
             "variations": hook_variations,
+            "tilda_url": tilda_product_url,
         }))
 
     fw_summary = "\n".join([f"• {esc(r)}" for r in fw_results])
