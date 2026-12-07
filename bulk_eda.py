@@ -43,6 +43,10 @@ EDA_DICT = [s.strip() for s in """
 """.replace("\n", "").split("|") if s.strip()]
 
 # Наши названия -> точная строка справочника (там, где прямого совпадения нет)
+# ПРАВИЛО ВЛАДЕЛИЦЫ (08.12): только НАСТОЯЩИЕ синонимы (другое название того же
+# растения). Подмена одного растения другим ЗАПРЕЩЕНА (кипарис≠можжевельник,
+# криптомерия≠можжевельник) — такие позиции остаются вне состава Еды
+# (частичный состав Яндекс разрешает).
 EDA_ALIASES = {
     "эустом": "Лизиантус", "лизиантус": "Лизиантус",
     "амариллис": "Амарилис", "анемон": "Анемон",
@@ -51,15 +55,41 @@ EDA_ALIASES = {
     "статиц": "Статица", "лаванда": "Лаванда",
     "антир": "Антирринум",  # частая опечатка (одна «р»)
     "нитан": "Нутан", "нутан": "Нутан",
-    # Криптомерии (японский кедр) в справочнике Еды нет; ближайшая хвойная
-    # замена — Можжевельник (так же вручную делал Кими Клау, 06.12)
-    "криптомер": "Можжевельник",
 }
+
+# Явные замены из листа «Словарь Еды» Google-таблицы (A = название МойСклад,
+# B = компонент словаря) — побеждают fuzzy. Редактируется владелицей/флористом
+# без правки кода; пополнять из eda_unmapped.
+_sheet_aliases_cache = {"ts": 0.0, "map": {}}
+
+
+def _sheet_aliases() -> dict:
+    import time
+    if time.time() - _sheet_aliases_cache["ts"] < 600:
+        return _sheet_aliases_cache["map"]
+    aliases = {}
+    try:
+        from sheets_api import GoogleSheetsManager
+        mgr = GoogleSheetsManager()
+        client = mgr._get_client()
+        ss = client.open_by_key(mgr.spreadsheet_key)
+        ws = ss.worksheet("Словарь Еды")
+        for row in ws.get_all_values()[1:]:
+            if len(row) >= 2 and row[0].strip() and row[1].strip():
+                aliases[row[0].strip().lower().replace("ё", "е")] = row[1].strip()
+    except Exception:
+        pass  # листа нет / нет доступа — работаем на кодовых алиасах
+    _sheet_aliases_cache.update(ts=time.time(), map=aliases)
+    return aliases
 
 
 def eda_component(raw_name: str):
     """Название позиции/кусок названия товара -> ТОЧНАЯ строка справочника Еды или None."""
     low = str(raw_name).lower().replace("ё", "е")
+    # 0) явная замена из листа «Словарь Еды» (таблица) — побеждает всё
+    explicit = _sheet_aliases().get(low.strip())
+    if explicit:
+        return explicit
     ws = [w.strip(",.()«»\"'—-") for w in low.split()]
     # розы: в справочнике только с уточнением (кустовая/одноголовая/пионовидная/французская);
     # «розовый» (цвет) — НЕ роза
