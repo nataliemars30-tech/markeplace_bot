@@ -66,7 +66,7 @@ def eda_component(raw_name: str):
     if any(w == "роз" or (w.startswith("роз") and not w.startswith("розов")) for w in ws):
         if "пионовидн" in low:
             return "Роза пионовидная"
-        if "французск" in low:
+        if "франц" in low:  # «французская» и сокращение «Франц» (Роза Франц Нина)
             return "Роза французская"
         if "кустов" in low:
             return "Роза кустовая"
@@ -85,7 +85,12 @@ def eda_component(raw_name: str):
     words = [w.strip(",.()«»\"'—-") for w in low.split() if w.strip(",.()«»\"'—-")]
     for entry in sorted(EDA_DICT, key=len, reverse=True):
         e = entry.lower().replace("ё", "е")
-        if e in low:
+        # границы слова ОБЯЗАТЕЛЬНЫ: подстрока ловилась внутри других слов —
+        # «лен» ⊂ «Кипарис Маленький» → ложный «Лен» в составе (баг 08.12)
+        pat = (r"(?<![a-zа-я0-9])"
+               + r"[ ,.()«\"']*".join(re.escape(w) for w in e.split())
+               + r"(?![a-zа-я0-9])")
+        if re.search(pat, low):
             return entry
         first = e.split()[0]
         stem = first[:-1] if first.endswith(("а", "я")) else first
