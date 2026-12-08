@@ -1582,6 +1582,24 @@ def parse_author_caption(caption: str, sizes_mode: str):
 _price_widget_state: Dict[tuple, Dict[str, Any]] = {}
 
 
+@dp.message(Command("env"))
+async def cmd_env(message: types.Message):
+    """Показать значение переменной окружения бота (владелице; для восстановления
+    секретов после сбоя — Railway UI обрезает длинные значения при копировании).
+    Чувствительные имена исключены."""
+    if message.from_user.id not in config.allowed_tg_ids:
+        return
+    name = (message.text or "").split(maxsplit=1)[-1].strip().upper()
+    if not re.fullmatch(r"[A-Z0-9_]{2,40}", name) or \
+            name in ("TELEGRAM_BOT_TOKEN", "SMM_HOOK_TOKEN"):
+        await message.reply("Формат: <code>/env ИМЯ_ПЕРЕМЕННОЙ</code> (например FLOWWOW_TOKEN)",
+                            parse_mode="HTML")
+        return
+    val = os.environ.get(name, "")
+    await message.reply(f"<code>{name}={val}</code>" if val else f"{name}: не задана",
+                        parse_mode="HTML")
+
+
 async def _tg_api(method: str, **params) -> Dict[str, Any]:
     """Сырой вызов Bot API (для методов 10.4, которых нет в aiogram)."""
     import httpx
