@@ -65,6 +65,17 @@
 - Новые инструменты MCP (07.12, анонс Flowwow): `find_low_stock_products`
   (товары с остатком ≤ N), `audit_product_catalog` (карточки без артикулов/
   описаний/фото — read-only). Полезно для задачи артикулов и аудита витрины.
+- **Схема MCP-create (выстрадана 08.12, скрипт-образец `n005_restore.py`):**
+  `prepare_product_change({"change": {"operation": "create", "shop_id": N,
+  "offers": [offer]}})` — строго ОДИН товар за вызов; `change_id` живёт
+  10 минут; `apply_product_change({"change_id": ..., "confirmed": true})`.
+  Ответ apply может быть `outcome_unknown` («результат неизвестен») — это НЕ
+  отказ: читать карточку обратно и решать по ней. Состав в offers принимает
+  ТОЛЬКО плоский вид `{"name", "quantity", "measure"}` — лишний ключ `val`
+  ломает валидацию («Нужны name, quantity и measure»); MCP сам мапит
+  quantity→val при записи (проверено: 8 и 2 шт доехали верно). `get_product_details`
+  и `get_category_fields` требуют `shop_id`. Сеть до Flowwow с машины
+  владелицы трещит SSL EOF — ретраи обязательны.
 
 ## Яндекс Еда (добавлено 06.12)
 
