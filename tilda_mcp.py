@@ -143,9 +143,9 @@ class TildaCatalog:
             wanted = {s for s in skus if s}
             for p in data.get("products") or []:
                 if (p.get("sku") or "") in wanted:
-                    pid, uid = p.get("id"), p.get("uid")
-                    if pid and uid:
-                        return f"{domain}/tproduct/{pid}-{uid}"
+                    uid = p.get("uid")
+                    if uid:
+                        return f"{domain}/tproduct/{uid}"
         except Exception as e:
             logger.warning(f"Tilda get_product_url: {e}")
         return ""
