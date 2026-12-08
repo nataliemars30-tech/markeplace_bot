@@ -1763,6 +1763,7 @@ def build_fw_update_item(cur: Dict[str, Any], rec: Dict[str, Any], new_price: in
             {"name": c["name"], "val": int(c.get("quantity") or c.get("val") or 1),
              "quantity": int(c.get("quantity") or c.get("val") or 1), "measure": 1}
             for c in consist if c.get("name")
+            and int(c.get("quantity") or c.get("val") or 0) >= 1  # qty 0 отклоняет Flowwow
         ]
     return item
 
@@ -1965,6 +1966,7 @@ async def execute_publication(callback: types.CallbackQuery, state: FSMContext):
         consist = [
             {"name": p["name"], "quantity": int(p["qty"]), "measure": 1}
             for p in dpos
+            if int(p.get("qty") or 0) >= 1  # позиции с qty 0 ломают create у Flowwow (consist_quantity_invalid, инцидент 08.12)
         ] or [{"name": name, "quantity": 1, "measure": 1}]
         composition_text = ", ".join(f"{p['name']} — {int(p['qty'])} шт" for p in dpos) or name
         if not hook_composition:
