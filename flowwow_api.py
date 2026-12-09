@@ -12,6 +12,34 @@ class FlowwowAPIError(Exception):
     pass
 
 
+def merge_consist_duplicates(consist):
+    """Склейка позиций состава с одинаковым именем.
+
+    Flowwow отклоняет карточку, если имена в consist повторяются
+    («Названия состава должны быть уникальными в рамках одного товара»,
+    инцидент 09.12 — REN-NC-002, две позиции «Игрушка Новогодняя»).
+    Склеиваем, суммируя количество, порядок первого появления сохраняем.
+    Сравнение регистронезависимое (кабинет сам приводит имена к нижнему)."""
+    merged: List[Dict[str, Any]] = []
+    index: Dict[str, int] = {}
+    for c in consist or []:
+        name = str(c.get("name") or "").strip()
+        if not name:
+            continue
+        key = name.lower()
+        qty = int(c.get("quantity") or c.get("val") or 1)
+        if key in index:
+            pos = merged[index[key]]
+            new_qty = int(pos.get("quantity") or pos.get("val") or 1) + qty
+            pos["quantity"] = new_qty
+            if "val" in pos:
+                pos["val"] = new_qty
+        else:
+            index[key] = len(merged)
+            merged.append(dict(c))
+    return merged
+
+
 class FlowwowClient:
     BASE_URL = "https://apis.flowwow.com/apiseller"
 
@@ -103,7 +131,8 @@ class FlowwowClient:
         if include_consist and sub_category_id != 14:
             item["consist"] = [
                 {**c, "val": int(c.get("val") or c.get("quantity") or 1)}
-                for c in (consist or [{"name": name, "quantity": 1, "measure": 1}])
+                for c in merge_consist_duplicates(
+                    consist or [{"name": name, "quantity": 1, "measure": 1}])
             ]
         # Доп. поля подкатегории (для растений: wateringFrequency, careLevel и т.п.)
         if extra:

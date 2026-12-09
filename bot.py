@@ -23,7 +23,7 @@ from config import config
 from db import init_db, get_next_article, save_product_variation, save_review, mark_review_answered, get_pending_reviews, get_review_draft, get_product_by_article, get_variation_articles, update_product_base_price, set_product_consist, get_product_consist, backfill_consist
 from yandex_disk import YandexDiskClient, YandexDiskError
 from moysklad_api import MoySkladClient, MoySkladAuthError, MoySkladAPIError
-from flowwow_api import FlowwowClient, FlowwowAPIError
+from flowwow_api import FlowwowClient, FlowwowAPIError, merge_consist_duplicates
 from platform_rules import (
     get_flowwow_subcategory, get_okpd2_code, calculate_margin, calculate_platform_prices,
     generate_flowwow_description, count_stems, market_color_value_id, market_filter_color_id,
@@ -1777,12 +1777,12 @@ def build_fw_update_item(cur: Dict[str, Any], rec: Dict[str, Any], new_price: in
         if not consist:
             raise FlowwowAPIError("состав неизвестен локальной базе — Flowwow пропущен, "
                                   "чтобы не затереть состав (правило инцидента 25.11)")
-        item["consist"] = [
+        item["consist"] = merge_consist_duplicates(
             {"name": c["name"], "val": int(c.get("quantity") or c.get("val") or 1),
              "quantity": int(c.get("quantity") or c.get("val") or 1), "measure": 1}
             for c in consist if c.get("name")
             and int(c.get("quantity") or c.get("val") or 0) >= 1  # qty 0 отклоняет Flowwow
-        ]
+        )
     return item
 
 
@@ -1981,11 +1981,11 @@ async def execute_publication(callback: types.CallbackQuery, state: FSMContext):
         hook_variations.append({"label": var["label"],
                                 "tilda_price": platform_prices["tilda"]})
 
-        consist = [
+        consist = merge_consist_duplicates(
             {"name": p["name"], "quantity": int(p["qty"]), "measure": 1}
             for p in dpos
             if int(p.get("qty") or 0) >= 1  # позиции с qty 0 ломают create у Flowwow (consist_quantity_invalid, инцидент 08.12)
-        ] or [{"name": name, "quantity": 1, "measure": 1}]
+        ) or [{"name": name, "quantity": 1, "measure": 1}]
         composition_text = ", ".join(f"{p['name']} — {int(p['qty'])} шт" for p in dpos) or name
         if not hook_composition:
             hook_composition = composition_text
