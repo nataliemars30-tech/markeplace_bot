@@ -265,7 +265,8 @@ async def start_photo_server() -> None:
                     "root_category": p.get("root_category") or "",
                     "base_price": p.get("price"),
                     "prices": {k: prices.get(k) for k in
-                               ("tilda", "flowwow", "yandex_eda", "yandex_market")},
+                               ("tilda", "flowwow", "yandex_eda", "yandex_market",
+                                "yandex_maps")},
                     "okpd2_code": dotted,
                     "okpd2_name": okpd2.get("name", ""),
                     "tnved": okpd2.get("tnved", ""),

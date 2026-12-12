@@ -137,9 +137,16 @@ def _is_winter(p: Dict[str, Any]) -> bool:
         return False
 
 
-def _maps_price(fw_price: float) -> int:
-    """Цена Карт = цена Tilda: base = fw/1.5 - 150; tilda = base × 1.1 (до десятков)."""
-    base = fw_price / 1.5 - 150
+def _maps_price(fw_price: float, sub_category_id: int = 0) -> int:
+    """Цена Карт = цена Tilda: base = fw/mult - 150; tilda = base × 1.1 (до десятков).
+    Множитель Flowwow категорийный (×1.4 у Зимних букетов/НК/Растений, ×1.5 у
+    остальных) — иначе цена Карт занижена (инцидент 12.12, «Лес»: 3160 вместо 3400)."""
+    try:
+        sub = int(sub_category_id or 0)
+    except (TypeError, ValueError):
+        sub = 0
+    mult = 1.4 if sub in (14, 454, 452) else 1.5
+    base = fw_price / mult - 150
     if base <= 0:
         return 0
     return int(round(base * 1.1 / 10) * 10)
@@ -338,7 +345,7 @@ def build_yml_xml(products: List[Dict[str, Any]], tmap: Dict[str, Dict[str, Any]
     for p in products:
         if not p.get("isActive") or p.get("isArchived"):
             continue
-        price = _maps_price(float(p.get("price") or 0))
+        price = _maps_price(float(p.get("price") or 0), p.get("subCategoryId") or 0)
         if price <= 0:
             continue
         cat = _category(p)
