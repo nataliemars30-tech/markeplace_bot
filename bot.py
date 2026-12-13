@@ -284,6 +284,48 @@ async def start_photo_server() -> None:
             return web.Response(text=json.dumps({"products": []}),
                                 content_type="application/json", charset="utf-8")
 
+    async def products_rss_handler(request: web.Request) -> web.Response:
+        """RSS 2.0 для автопубликации новых товаров в Pinterest (Импорт контента → RSS)."""
+        import xml.etree.ElementTree as ET
+        from email.utils import format_datetime
+        from datetime import datetime, timezone
+
+        resp = await products_json_handler(request)
+        items = json.loads(resp.text).get("products") or []
+        ET.register_namespace("media", "http://search.yahoo.com/mrss/")
+        rss = ET.Element("rss", version="2.0")
+        ch = ET.SubElement(rss, "channel")
+        ET.SubElement(ch, "title").text = "REN Flowers — новые букеты"
+        ET.SubElement(ch, "link").text = "https://ren-flowers.ru"
+        ET.SubElement(ch, "description").text = "Авторские букеты и цветы с доставкой по Санкт-Петербургу"
+        seen = set()
+        for p in items:
+            link = p.get("tilda_url") or ""
+            photos = p.get("photos") or []
+            if not link or not photos or link in seen:
+                continue
+            seen.add(link)
+            name = str(p.get("name") or "").strip()
+            price = (p.get("prices") or {}).get("tilda")
+            desc = (f"{name} — {int(round(float(price)))} руб. Заказ на ren-flowers.ru"
+                    if price else f"{name} — ren-flowers.ru")
+            item = ET.SubElement(ch, "item")
+            ET.SubElement(item, "title").text = name
+            ET.SubElement(item, "link").text = link
+            ET.SubElement(item, "guid", isPermaLink="true").text = link
+            ET.SubElement(item, "description").text = desc
+            try:
+                dt = datetime.fromisoformat(
+                    str(p.get("created_at") or "").replace("Z", "")).replace(tzinfo=timezone.utc)
+                ET.SubElement(item, "pubDate").text = format_datetime(dt)
+            except ValueError:
+                pass
+            ET.SubElement(item, "enclosure", url=photos[0], type="image/jpeg")
+            ET.SubElement(item, "{http://search.yahoo.com/mrss/}content",
+                          url=photos[0], medium="image")
+        xml = '<?xml version="1.0" encoding="UTF-8"?>\n' + ET.tostring(rss, encoding="unicode")
+        return web.Response(text=xml, content_type="application/rss+xml", charset="utf-8")
+
     async def eda_csv_handler(request: web.Request) -> web.Response:
         csv_path = config.db_path.parent / "eda_catalog.csv"
         if not csv_path.exists():
@@ -316,6 +358,7 @@ async def start_photo_server() -> None:
     app.router.add_get("/feed.xml", yb_feed_handler)
     app.router.add_get("/avito.xml", avito_feed_handler)
     app.router.add_get("/products.json", products_json_handler)
+    app.router.add_get("/products.rss", products_rss_handler)
     app.router.add_get("/eda.csv", eda_csv_handler)
     app.router.add_get("/api/products", api_products_handler)
     app.router.add_get("/", lambda r: web.Response(text="ok"))
