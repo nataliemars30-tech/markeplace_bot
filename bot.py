@@ -325,7 +325,7 @@ async def start_photo_server() -> None:
             except Exception:
                 comp_names = []
             head = (f"{kind} «{name}» от цветочной студии REN Flowers в Санкт-Петербурге."
-                    + (f" Цена: {price}." if price else ""))
+                    + (f" Цена: {price}" if price else ""))
             parts = [head]
             if comp_names:
                 parts.append("Состав: " + ", ".join(comp_names) + ".")
