@@ -289,6 +289,8 @@ async def start_photo_server() -> None:
         import xml.etree.ElementTree as ET
         from email.utils import format_datetime
         from datetime import datetime, timezone
+        from db import get_product_consist
+        from platform_rules import display_positions, care_tips
 
         resp = await products_json_handler(request)
         items = json.loads(resp.text).get("products") or []
@@ -306,11 +308,40 @@ async def start_photo_server() -> None:
                 continue
             seen.add(link)
             name = str(p.get("name") or "").strip()
-            price = (p.get("prices") or {}).get("tilda")
-            desc = (f"{name} — {int(round(float(price)))} руб. Заказ на ren-flowers.ru"
-                    if price else f"{name} — ren-flowers.ru")
+            price_val = (p.get("prices") or {}).get("tilda")
+            price = f"{int(round(float(price_val)))} руб." if price_val else ""
+            var = str(p.get("variation") or "").strip()
+            is_plant = "растен" in str(p.get("root_category") or "").lower()
+            kind = "Комнатное растение" if is_plant else "Авторский букет"
+            title = (f"{kind} «{name}»{', ' + var if var and not is_plant else ''}"
+                     + (f" — {price}" if price else "") + " | REN Flowers")[:100]
+            comp_names = []
+            try:
+                raw_consist = get_product_consist(p.get("article") or "") or []
+                norm = [{"name": c.get("name", ""),
+                         "qty": c.get("quantity") or c.get("val") or c.get("qty") or 1}
+                        for c in raw_consist]
+                comp_names = [d["name"] for d in display_positions(norm) if d.get("name")]
+            except Exception:
+                comp_names = []
+            head = (f"{kind} «{name}» от цветочной студии REN Flowers в Санкт-Петербурге."
+                    + (f" Цена: {price}." if price else ""))
+            parts = [head]
+            if comp_names:
+                parts.append("Состав: " + ", ".join(comp_names) + ".")
+            if not is_plant:
+                parts.append("Свежие цветы премиум-сортов, авторская сборка флористом в день заказа. "
+                             "Подойдёт на день рождения, годовщину, свидание или как знак внимания без повода.")
+                if comp_names:
+                    parts.append("Уход: " + care_tips([{"name": n} for n in comp_names]) + ".")
+                parts.append("Заказать букет с доставкой по Санкт-Петербургу на сайте ren-flowers.ru — "
+                             "выберите размер и удобное время доставки.")
+            else:
+                parts.append("Живое комнатное растение в горшке от флористов REN Flowers. "
+                             "Заказать с доставкой по Санкт-Петербургу на сайте ren-flowers.ru.")
+            desc = " ".join(parts)[:750]
             item = ET.SubElement(ch, "item")
-            ET.SubElement(item, "title").text = name
+            ET.SubElement(item, "title").text = title
             ET.SubElement(item, "link").text = link
             ET.SubElement(item, "guid", isPermaLink="true").text = link
             ET.SubElement(item, "description").text = desc
