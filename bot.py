@@ -2097,7 +2097,7 @@ async def execute_publication(callback: types.CallbackQuery, state: FSMContext):
                 var.get("positions", []), packaging_label, platform="market", root_cat=root_cat)
         fw_status = "создан"
         fw_id = "—"
-        try:
+        async def _do_fw_create(offer_name: str):
             if flowwow_subcat == 0:
                 raise FlowwowAPIError("подкатегория «Зимние букеты» на Флаувау уточняется — карточка будет добавлена отдельно")
             if is_plant:
@@ -2137,9 +2137,34 @@ async def execute_publication(callback: types.CallbackQuery, state: FSMContext):
                     height_cm=var_height,
                     color=color
                 )
+            return res
+
+        try:
+            res = await _do_fw_create(fw_name)
             fw_id = res.get("id", "ok")
         except FlowwowAPIError as e:
-            fw_status = f"ошибка ({e})"
+            # Дубль названия в каталоге Flowwow (14.12, REN-NC-008-M): добавляем
+            # размер/артикул и пробуем ещё раз — иначе букет встаёт без карточки
+            if "Товар с таким названием уже есть" in str(e) and not is_plant:
+                lbl = clean_label(var["label"])
+                suffixes = []
+                if lbl and f"размер {lbl}" not in fw_name:
+                    suffixes.append(f" размер {lbl}")
+                suffixes.append(f" — {base_article}")
+                for sfx in suffixes:
+                    cand = fw_name[:250 - len(sfx)] + sfx
+                    try:
+                        res = await _do_fw_create(cand)
+                        fw_name = cand
+                        fw_id = res.get("id", "ok")
+                        fw_results.append(f"  ↳ название занято — поставил: {fw_name}")
+                        break
+                    except FlowwowAPIError as e2:
+                        e = e2
+                else:
+                    fw_status = f"ошибка ({e})"
+            else:
+                fw_status = f"ошибка ({e})"
 
         fw_results.append(
             f"{var['label']}: база {var['base_price']:.0f}₽ → Flowwow {platform_prices['flowwow']}₽ ({fw_status}, id {fw_id})"
