@@ -2260,7 +2260,11 @@ async def execute_publication(callback: types.CallbackQuery, state: FSMContext):
         # остальные размеры — модификациями после цикла (05.12)
         multi_size = len(variations) > 1 and not is_mono and not is_plant
         if not multi_size or var is variations[0]:
-            tilda_seo = generate_tilda_seo_and_text(name, dpos)
+            is_comp_cat = root_cat in ("Композиции", "Новогодние композиции")
+            tilda_seo = generate_tilda_seo_and_text(
+                name, dpos,
+                noun="Композиция" if is_comp_cat else "Букет",
+                is_nc=(root_cat == "Новогодние композиции"))
             if is_plant:
                 tilda_title = name[:190]
             elif root_cat in ("Композиции", "Новогодние композиции"):

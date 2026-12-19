@@ -103,7 +103,11 @@ async def select_color_and_show_tilda(message: Message, state: FSMContext):
     data = await state.get_data()
     p_type = data.get("product_type", "author")
 
-    if p_type == "mono":
+    root_cat = data.get("root_category", "")
+    if root_cat in ("Новогодние композиции", "Зимние букеты"):
+        # На Tilda рубрики «Зимние» нет — есть «Новый год» (инцидент 19.12)
+        default_categories = ["Новый год", "Стиль REN"]
+    elif p_type == "mono":
         default_categories = ["Монобукеты"]
         flower_t = data.get("flower_type", "")
         if "Роза" in flower_t:

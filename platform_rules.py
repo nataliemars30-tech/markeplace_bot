@@ -148,7 +148,7 @@ def generate_flowwow_description(name: str, dpos: List[Dict[str, Any]], style: s
 
 
 def generate_tilda_seo_and_text(name: str, positions: List[Dict[str, Any]], style: str = "авторский",
-                                noun: str = "Букет") -> Dict[str, str]:
+                                noun: str = "Букет", is_nc: bool = False) -> Dict[str, str]:
     """SEO-комплект Tilda: Title/Description/Keywords, 6 alt-текстов, продающий текст.
     Для длинных старых названий (>25 симв) — шаблон от существительного и состава."""
     flowers_sample = ", ".join(p["name"] for p in positions[:2]) if positions else "цветами"
@@ -162,6 +162,21 @@ def generate_tilda_seo_and_text(name: str, positions: List[Dict[str, Any]], styl
         keywords = (f"купить {noun.lower()} спб, {flowers_sample.lower()}, доставка цветов "
                     f"санкт-петербург, {noun.lower()} с доставкой, студия ren")
         short = str(name)[:30]
+    elif noun.lower() == "композиция":
+        # Отдельное SEO композиций Tilda (19.12): не «букет», для НК — «новогодняя композиция»
+        head_noun = "Новогодняя композиция" if is_nc else "Авторская композиция"
+        _ins = ", ".join(_instrumental(p["name"]) for p in positions[:2]) if positions else flowers_sample.lower()
+        lead = f"{head_noun.lower()} {name} с {_ins}"
+        title = _cut_tw(f"{head_noun} «{name}» с {_ins} в СПб — купить с доставкой | REN", 70)
+        desc = (f"{head_noun} «{name}» с {_ins} от студии REN в Санкт-Петербурге. "
+                f"Свежие премиум-сорта, сборка флористом в день доставки. Быстрая доставка по СПб.")
+        if is_nc:
+            keywords = (f"новогодняя композиция спб, купить новогоднюю композицию, "
+                        f"композиция на новый год, {name.lower()}, новогодний декор спб")
+        else:
+            keywords = (f"композиция {name.lower()} спб, купить цветочную композицию спб, "
+                        f"авторская композиция ren, доставка цветов санкт-петербург")
+        short = f"{name}"
     else:
         lead = f"букет {name} с {flowers_sample.lower()}"
         _ins = ", ".join(_instrumental(p["name"]) for p in positions[:2]) if positions else flowers_sample.lower()
