@@ -340,6 +340,8 @@ INFLECT_ADJ = {  # цвет-прилагательное -> творительн
     "сиреневая": "сиреневой", "кремовая": "кремовой", "оранжевая": "оранжевой",
     "фиолетовая": "фиолетовой", "голубая": "голубой", "винная": "винной",
     "синяя": "синей", "зеленая": "зеленой", "зелёная": "зелёной", "бордовая": "бордовой",
+    "новогодняя": "новогодней", "новогодний": "новогодним", "новогоднее": "новогодним",
+    "светлая": "светлой", "светлый": "светлым", "тёмная": "тёмной", "темная": "темной",
     "коралловая": "коралловой", "жёлтая": "жёлтой", "сиреневый": "сиреневым",
     "голубой": "голубым", "синий": "синим", "зеленый": "зеленым", "белый": "белым",
 }
@@ -409,7 +411,7 @@ def build_marketplace_title(bouquet_name: str, color_or_season: str,
                             dpos: List[Dict[str, Any]], limit: int = 100,
                             noun: str = "Букет", quoted: bool = True,
                             seo_suffix: str = "", market_style: bool = False,
-                            size_label: str = "") -> str:
+                            size_label: str = "", prefix_adj: str = "") -> str:
     """Формула названия.
     Маркет (market_style=True) — ОФИЦИАЛЬНАЯ схема Маркета: тип + производитель + «товар»
     + характеристики (состав). БЕЗ «купить», доставки, рекламных призывов (запрещены),
@@ -421,6 +423,8 @@ def build_marketplace_title(bouquet_name: str, color_or_season: str,
         base = f"{noun} REN «{name}»"
         if size_label:
             base += f" размер {size_label}"
+    elif prefix_adj:
+        base = f"{prefix_adj} {noun.lower()} «{name}»"
     else:
         adj = COLOR_ADJECTIVES.get(color_or_season, "авторский")
         color_key = re.sub(r"[^А-Яа-яЁёA-Za-z-]", "", str(color_or_season))
@@ -444,8 +448,8 @@ def build_marketplace_title(bouquet_name: str, color_or_season: str,
         flowers: List[str] = []
         for p in dpos or []:
             n = str(p.get("name", "")).lower()
-            if not n or any(g in n for g in GREEN_WORDS):
-                continue
+            if not n or any(g in n for g in GREEN_WORDS) or "игрушк" in n:
+                continue  # декор (игрушки) не перечисляем в названии как цветок
             if n not in flowers:
                 flowers.append(n)
         body = base
@@ -513,6 +517,8 @@ def clean_position_name(raw: str) -> str:
     for tok in str(raw or "").lower().replace(",", " ").split():
         if tok in DROP_TOKENS:
             continue
+        if re.fullmatch(r"\d{1,3}(?:см)?", tok):
+            continue  # ростовка/размер из МойСклада ('Илекс 70', 'Туя 40см') — не в название (19.12)
         tok = TOKEN_MAP.get(tok, tok)
         if tok in KNOWN_FLOWERS or tok in TOKEN_MAP.values():
             tokens.append(tok)

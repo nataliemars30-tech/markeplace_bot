@@ -2062,6 +2062,14 @@ async def execute_publication(callback: types.CallbackQuery, state: FSMContext):
             fw_name = generate_flowwow_title(name, is_mono, dpos, var["label"])
             market_name = build_marketplace_title(name, color, dpos, limit=256,
                                                   market_style=True)
+        elif root_cat in ("Композиции", "Новогодние композиции"):
+            # Композиции — своё название (19.12): «Новогодняя/Авторская композиция», не «букет»
+            fw_name = build_marketplace_title(
+                name, color, dpos, noun="Композиция",
+                prefix_adj="Новогодняя" if root_cat == "Новогодние композиции" else "Авторская")
+            market_name = build_marketplace_title(name, color, dpos, limit=256,
+                                                  market_style=True, size_label=var["label"],
+                                                  noun="Композиция")
         else:
             fw_name = build_marketplace_title(name, color, dpos)
             # Маркет — официальная схема: тип + производитель + «товар» + состав + размер
