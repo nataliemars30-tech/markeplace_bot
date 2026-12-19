@@ -1620,6 +1620,19 @@ def parse_mono_caption(caption: str, flower_raw: str):
     return product_name, variations, height
 
 
+def parse_bouquet_dims(dims: str):
+    """Разбор размеров флориста 'В*Ш' (45*35, 45×35, 45x35, 45 на 35, 45/35 см).
+    Возвращает (высота_см, ширина_см); отсутствующая сторона — None."""
+    if not dims:
+        return None, None
+    s = str(dims).lower().replace("см", "").strip()
+    m = re.search(r"(\d{1,3})\s*(?:[*x×]|на|[,/])\s*(\d{1,3})", s)
+    if m:
+        return int(m.group(1)), int(m.group(2))
+    m = re.search(r"(\d{2,3})", s)
+    return (int(m.group(1)), None) if m else (None, None)
+
+
 def parse_author_caption(caption: str, sizes_mode: str):
     """single: 'Название / M / 567 / 45*35' | multi: 'Название / S заказ 150, M заказ 151'."""
     parts = [p.strip() for p in caption.split("/")]
@@ -1632,13 +1645,14 @@ def parse_author_caption(caption: str, sizes_mode: str):
     rest = "/".join(parts[1:])
     if "заказ" in rest.lower():
         found = re.findall(
-            r"([A-Za-z0-9А-Яа-я]+)\s+(?:заказ|зак\.?)\s*([A-Za-z0-9-_]+)", rest, re.I)
-        for label, order_no in found:
+            r"([A-Za-z0-9А-Яа-я]+)\s+(?:заказ|зак\.?)\s*([A-Za-z0-9-_]+)"
+            r"(?:\s+(\d{1,3}\s*(?:[*x×]|на|[,/])\s*\d{1,3}(?:\s*см)?))?", rest, re.I)
+        for label, order_no, dims in found:
             lab = clean_label(label)
             if lab in ("M",) and label.upper() not in ("M",):
                 pass
             variations.append({"label": lab, "order_no": order_no,
-                               "entered_price": None, "dims": ""})
+                               "entered_price": None, "dims": dims or ""})
     else:
         try:
             size = clean_label(parts[1])
@@ -2066,15 +2080,16 @@ async def execute_publication(callback: types.CallbackQuery, state: FSMContext):
         if not hook_composition:
             hook_composition = composition_text
 
-        dims = var.get("dims") or ""
-        m_dims = re.match(r"(\d+)\s*[*x×]\s*(\d+)", dims)
-        if m_dims:
-            var_height = int(m_dims.group(1))  # высота = стебли (первое число)
+        parsed_h, parsed_w = parse_bouquet_dims(var.get("dims") or "")
+        if parsed_h:
+            var_height = parsed_h  # высота = стебли (первое число)
         elif is_mono:
             var_height = height_cm or 50
         else:
             var_height = {"S": 35, "M": 45, "L": 55}.get(clean_label(var["label"]), 45)
-        width_cm = 25  # ширина букета по регламенту владельца
+        # ширина (диаметр) — второе число из подписи флориста (инцидент 19.12:
+        # раньше терялась вторая цифра и всем товарам ставилось 25 см)
+        width_cm = parsed_w or 25
 
         # Упаковка из состава (нужна и Flowwow, и Маркету)
         pack_words = ("упаковк", "пленк", "плёнк", "тишью", "фоамиран", "корейк")
