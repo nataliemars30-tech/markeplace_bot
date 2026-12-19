@@ -73,6 +73,12 @@
 - Новые инструменты MCP (07.12, анонс Flowwow): `find_low_stock_products`
   (товары с остатком ≤ N), `audit_product_catalog` (карточки без артикулов/
   описаний/фото — read-only). Полезно для задачи артикулов и аудита витрины.
+- **Для ЛЮБОГО товара Flowwow: `complianceDocumentType = 4`**
+  («Товар не подлежит подтверждению соответствия» — живые срезанные цветы).
+  Правило владелицы 19.12. Поле стало обязательным: без него классический
+  create отклоняется (`complianceDocuments: «Поле обязательно»`), а созданная
+  через MCP-create карточка висит неактивной в модерации. Задано в
+  `flowwow_api.py` (create) и `build_fw_update_item` (bot.py).
 - **Схема MCP-create (выстрадана 08.12, скрипт-образец `n005_restore.py`):**
   `prepare_product_change({"change": {"operation": "create", "shop_id": N,
   "offers": [offer]}})` — строго ОДИН товар за вызов; `change_id` живёт

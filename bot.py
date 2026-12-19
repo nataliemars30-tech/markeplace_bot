@@ -1823,6 +1823,7 @@ def build_fw_update_item(cur: Dict[str, Any], rec: Dict[str, Any], new_price: in
         "height": {"val": 45, "measure": 3},
         "manufacturerName": "REN, Россия",
         "manufacturerCountry": 1,
+        "complianceDocumentType": 4,  # обязательно для любого товара (19.12)
     }
     pt = cur.get("productionTime")
     try:
