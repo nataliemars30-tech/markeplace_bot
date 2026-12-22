@@ -29,7 +29,7 @@ def product():
                       "itemViews": 24, "addToCart": 8, "purchase": 3, "private": PRIVATE},
             "properties": {"consist": [{"name": "tulip", "quantity": 3, "measure": 1,
                                           "private": PRIVATE}], "private": PRIVATE,
-                           "thematicSelections": [1, 2]},
+                           "thematicSelections": [1, 2], "width": {"val": 30, "measure": 3}},
             "description": PRIVATE, "images": ["https://evil.invalid/private"]}
 
 
@@ -76,7 +76,7 @@ class BridgeTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.calls, [])
 
     async def test_no_arbitrary_query_and_bounds(self):
-        for uri in (CAT + "?url=https://evil.invalid", CAT+"?shopId=111", CAT+"?limit=51",
+        for uri in (CAT + "?url=https://evil.invalid", CAT+"?shopId=111", CAT+"?limit=101",
                     CAT+"?page=-1", CAT+"?page=1001", CAT+"?page=1&page=2",
                     ORD+"&status=1", ORD+"&id=9", ORD.replace("2026-02-14", "2026-05-01"),
                     ORD.replace("2026-02-14", "2026-02-31")):
@@ -99,13 +99,15 @@ class BridgeTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(data["rows"][0]["stats_30d"]["conversion_pct"], 12.5)
         self.assertEqual(data["rows"][0]["stats_30d"]["period_days"], 30)
         self.assertEqual(data["rows"][0]["composition"][0]["quantity"], 3)
+        self.assertEqual(data["rows"][0]["dimensions"]["width"], {"value": 30, "measure": 3})
+        self.assertEqual(len(data["rows"][0]["photo_ids"][0]), 64)
         self.assertIsNone(data["rows"][0]["created_date"])
         req = self.calls[0]
         self.assertEqual(req.method, "POST")
         self.assertEqual(req.url.path, "/apiseller/products")
         self.assertEqual(req.url.params["shopId"], str(SHOP))
         self.assertEqual(json.loads(req.content),
-            {"page": 0, "limit": 1, "withArchive": True, "withStats": True, "extended": True})
+            {"page": 0, "limit": 1, "withArchive": False, "withStats": True, "extended": True})
 
     async def test_missing_stats_are_not_zero(self):
         self.payload["items"][0]["stats"] = None
@@ -168,3 +170,27 @@ class BridgeTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(res.status, 502)
         self.assertEqual(len(self.calls), 1)
         self.assertEqual(self.calls[0].url.host, "apis.flowwow.com")
+
+    async def test_catalog_scope_all_and_current(self):
+        async with self.client.get(CAT+"?scope=all&limit=100", headers=AUTH) as res:
+            self.assertEqual(res.status, 200)
+            self.assertEqual((await res.json())["scope"], "all")
+        self.assertTrue(json.loads(self.calls[0].content)["withArchive"])
+        self.clock += 2
+        async with self.client.get(CAT+"?scope=current", headers=AUTH) as res:
+            self.assertEqual(res.status, 200)
+        self.assertFalse(json.loads(self.calls[1].content)["withArchive"])
+        async with self.client.get(CAT+"?scope=unknown", headers=AUTH) as res:
+            self.assertEqual(res.status, 400)
+
+    async def test_documented_single_created_date(self):
+        self.payload = {"items": [order()], "total": 1}
+        uri = BASE + "/orders?start=2026-02-10&end=2026-02-10&basis=created"
+        async with self.client.get(uri, headers=AUTH) as res:
+            self.assertEqual(res.status, 200)
+            self.assertEqual((await res.json())["range_basis"], "created_date_msk")
+        req = self.calls[0]
+        self.assertEqual(req.url.params["createdDate"], "2026-02-10")
+        self.assertNotIn("deliveryDateFrom", req.url.params)
+        async with self.client.get(ORD+"&basis=created", headers=AUTH) as res:
+            self.assertEqual(res.status, 400)
