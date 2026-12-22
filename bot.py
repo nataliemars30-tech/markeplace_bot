@@ -392,6 +392,9 @@ async def start_photo_server() -> None:
     app.router.add_get("/products.rss", products_rss_handler)
     app.router.add_get("/eda.csv", eda_csv_handler)
     app.router.add_get("/api/products", api_products_handler)
+    # Disabled unless the dedicated Dot analytics key is explicitly provisioned.
+    from dot_moysklad_read import register_dot_moysklad_read
+    register_dot_moysklad_read(app, config.moysklad_token)
     app.router.add_get("/", lambda r: web.Response(text="ok"))
     runner = web.AppRunner(app)
     await runner.setup()
