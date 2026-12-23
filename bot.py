@@ -395,6 +395,8 @@ async def start_photo_server() -> None:
     # Disabled unless explicitly enabled with a separate Dot analytics key.
     from dot_flowwow_read import register_dot_flowwow_read
     register_dot_flowwow_read(app, config.flowwow_token, config.flowwow_shop_id)
+    from dot_yandex_photos import register_dot_yandex_photos
+    register_dot_yandex_photos(app, config.yandex_disk_token)
     app.router.add_get("/", lambda r: web.Response(text="ok"))
     runner = web.AppRunner(app)
     await runner.setup()
