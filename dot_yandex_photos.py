@@ -1,6 +1,8 @@
 """Private, folder-scoped photo bridge. No publish, delete, move or overwrite."""
 import hmac
+import hashlib
 import os
+import tempfile
 import unicodedata
 from urllib.parse import urlsplit
 
@@ -11,6 +13,7 @@ BASE = 'https://cloud-api.yandex.net/v1/disk/resources'
 ROOT = '/REN — Фото на разбор'
 OUT = 'Отбор'
 PREFIX = '/api/dot/photos/v1'
+MAX_UPLOAD = 100 * 1024 * 1024
 MEDIA = {'.jpg', '.jpeg', '.png', '.heic', '.heif', '.webp', '.gif', '.mov', '.mp4', '.m4v', '.dng', '.tiff', '.tif', '.avi'}
 
 
@@ -42,6 +45,29 @@ def media(path):
 
 def resource(path):
     return ROOT + ('/' + path if path else '')
+
+
+def provider_link(link):
+    if not isinstance(link, str): return False
+    try:
+        parsed = urlsplit(link)
+        host = parsed.hostname or ''
+        return (parsed.scheme == 'https' and not parsed.username and not parsed.password and parsed.port in (None, 443)
+                and (host.endswith('.yandex.net') or host.endswith('.yandex.ru') or host in ('yandex.net','yandex.ru')))
+    except ValueError:
+        return False
+
+
+def valid_media_header(path, header):
+    ext = path.rsplit('.',1)[-1].lower()
+    if ext in ('jpg','jpeg'): return header.startswith(b'\xff\xd8\xff')
+    if ext == 'png': return header.startswith(b'\x89PNG\r\n\x1a\n')
+    if ext == 'gif': return header.startswith((b'GIF87a',b'GIF89a'))
+    if ext == 'webp': return header.startswith(b'RIFF') and header[8:12] == b'WEBP'
+    if ext in ('tif','tiff','dng'): return header[:4] in (b'II*\x00',b'MM\x00*')
+    if ext in ('heic','heif','mov','mp4','m4v'): return header[4:8] == b'ftyp' or (ext == 'mov' and header[4:8] in (b'moov',b'mdat',b'wide'))
+    if ext == 'avi': return header.startswith(b'RIFF') and header[8:12] == b'AVI '
+    return False
 
 
 def answer(data, status=200):
@@ -125,9 +151,7 @@ def register_dot_yandex_photos(app, disk_token, key=None, enabled=None, client_f
         r = await client.get(BASE + '/download', headers=headers, params={'path': resource(path)})
         if r.status_code != 200: return upstream_error(r)
         link = r.json().get('href', '')
-        parsed = urlsplit(link)
-        host = parsed.hostname or ''
-        if parsed.scheme != 'https' or parsed.username or parsed.password or not (host == 'yandex.net' or host.endswith('.yandex.net') or host == 'yandex.ru' or host.endswith('.yandex.ru')):
+        if not provider_link(link):
             return answer({'error':'unexpected download link'},502)
         # Private, temporary capability URL; never publish or print it.
         return answer({'href':link,'name':m.json().get('name'),'size':m.json().get('size')})
@@ -154,8 +178,54 @@ def register_dot_yandex_photos(app, disk_token, key=None, enabled=None, client_f
         if r.status_code in (201,202): return answer({'status':'accepted' if r.status_code == 202 else 'copied','path':dest},r.status_code)
         return upstream_error(r)
 
+    async def upload_file(req, client):
+        q = query(req, {'path'})
+        path = media(output(q.get('path')))
+        length = req.content_length
+        if length is None or length <= 0 or length > MAX_UPLOAD:
+            return answer({'error':'upload size must be 1–100 MiB'}, 413)
+        if req.headers.get('Content-Encoding', 'identity').lower() != 'identity':
+            raise ValueError('unsupported content encoding')
+        # Never overwrite: check destination and request overwrite=false upstream too.
+        exists = await metadata(client, path)
+        if exists.status_code == 200: return answer({'error':'destination exists'},409)
+        if exists.status_code != 404: return upstream_error(exists)
+        md5 = hashlib.md5()
+        size = 0
+        with tempfile.SpooledTemporaryFile(max_size=2 * 1024 * 1024, mode='w+b') as data_file:
+            async for chunk in req.content.iter_chunked(256 * 1024):
+                size += len(chunk)
+                if size > MAX_UPLOAD or size > length: return answer({'error':'upload too large'},413)
+                data_file.write(chunk)
+                md5.update(chunk)
+            if size != length: return answer({'error':'incomplete upload'},400)
+            data_file.seek(0)
+            if not valid_media_header(path, data_file.read(32)):
+                return answer({'error':'file does not match photo/video extension'},400)
+            data_file.seek(0)
+            # Keep OAuth within the official metadata API; only the signed URL receives the bytes.
+            link_response = await client.get(BASE+'/upload', headers=headers, params={'path':resource(path),'overwrite':'false'})
+            if link_response.status_code != 200: return upstream_error(link_response)
+            href = link_response.json().get('href', '')
+            if not provider_link(href): return answer({'error':'unexpected upload link'},502)
+            async def chunks():
+                while True:
+                    chunk = data_file.read(256 * 1024)
+                    if not chunk: break
+                    yield chunk
+            sent = await client.put(href, content=chunks(), headers={'Content-Length':str(size),'Content-Type':'application/octet-stream'}, timeout=90.0)
+            if sent.status_code not in (200,201,202): return upstream_error(sent)
+        check = await metadata(client, path)
+        if check.status_code == 200:
+            uploaded=check.json()
+            if uploaded.get('size') == size and uploaded.get('md5') == md5.hexdigest():
+                return answer({'status':'verified','path':path,'size':size,'md5':md5.hexdigest()},201)
+        # Never retry automatically: bytes may already have arrived.
+        return answer({'status':'accepted_unverified','path':path,'size':size,'md5':md5.hexdigest()},202)
+
     app.router.add_get(PREFIX+'/list', guarded(list_files), allow_head=False)
     app.router.add_get(PREFIX+'/download', guarded(get_download), allow_head=False)
     app.router.add_post(PREFIX+'/mkdir', guarded(mkdir))
     app.router.add_post(PREFIX+'/copy', guarded(copy_file))
+    app.router.add_post(PREFIX+'/upload', guarded(upload_file))
     return True
