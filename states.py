@@ -10,6 +10,7 @@ class ProductCreationFSM(StatesGroup):
     color = State()              # Выбранный цвет из 8 вариантов
     tilda_categories = State()   # Выбранные разделы Tilda (список строк)
     waiting_for_upload = State() # Ожидание медиа и строки параметров в подписи
+    waiting_for_video = State()  # Отдельный шаг: сжатое видеосообщение (не файл)
 
 
 class HideFSM(StatesGroup):

@@ -1367,6 +1367,32 @@ async def wizard_video(message: types.Message, state: FSMContext):
         parse_mode="HTML", reply_markup=get_main_reply_keyboard())
 
 
+@dp.message(ProductCreationFSM.waiting_for_video, F.video)
+async def wizard_video_step(message: types.Message, state: FSMContext):
+    """Отдельный шаг видео: сжатое видеосообщение (Telegram пережал — обычно < 20 МБ)."""
+    if (message.video.file_size or 0) > 20 * 1024 * 1024:
+        await message.reply(
+            f"⚠️ Видео {message.video.file_size / 1048576:.0f} МБ — Telegram не даёт боту скачать "
+            f"больше 20 МБ. Отправьте видео короче (Telegram сожмёт сам) или нажмите «Пропустить видео».")
+        return
+    await state.update_data(video_file_id=message.video.file_id, video_name="video.mp4", video_note="")
+    await message.answer("🎬 Видео принято!")
+    await show_publish_prompt(message, state, extra_note="\n\n🎬 Видео добавлено.")
+
+
+@dp.message(ProductCreationFSM.waiting_for_video, F.document)
+async def wizard_video_step_file(message: types.Message, state: FSMContext):
+    await message.reply("⚠️ Видео пришло файлом и слишком тяжёлое для бота. "
+                        "Отправьте его как обычное видео (не файлом) — Telegram сожмёт. "
+                        "Или нажмите «Пропустить видео».")
+
+
+@dp.callback_query(F.data == "wizard:skip_video")
+async def wizard_skip_video(callback: types.CallbackQuery, state: FSMContext):
+    await callback.answer()
+    await show_publish_prompt(callback.message, state)
+
+
 @dp.message(ProductCreationFSM.waiting_for_upload, F.text)
 async def wizard_caption_text(message: types.Message, state: FSMContext):
     """Подпись отдельным текстовым сообщением (после фото/видео) — обновляем параметры товара."""
@@ -1591,7 +1617,21 @@ async def process_incoming_files(messages: List[types.Message], state: FSMContex
                       "Сожмите видео или загрузите на Диск вручную.")
     await state.update_data(video_note=video_note)
 
-    await show_publish_prompt(messages[0], state)
+    if video_file_id and not video_note:
+        # Видео уже принято (в пачке файлов или отдельным сообщением) — сразу к публикации
+        await show_publish_prompt(messages[0], state)
+        return
+    # Отдельный шаг видео (25.12): флорист присылает СЖАТОЕ видеосообщение —
+    # Telegram пережимает сам, файл обычно < 20 МБ и бот его скачает.
+    await state.set_state(ProductCreationFSM.waiting_for_video)
+    kb = InlineKeyboardMarkup(inline_keyboard=[[
+        InlineKeyboardButton(text="▶️ Пропустить видео", callback_data="wizard:skip_video")]])
+    await messages[0].answer(
+        "📸 Фото и описание приняты.\n\n"
+        "🎬 <b>Теперь видео</b> (опционально): пришлите его одним <b>видеосообщением</b> — "
+        "не файлом: Telegram сам сожмёт, и бот его скачает. Для надёжности — до ~30 секунд.\n"
+        "Или нажмите «Пропустить видео».",
+        parse_mode="HTML", reply_markup=kb)
 
 
 def parse_mono_caption(caption: str, flower_raw: str):
