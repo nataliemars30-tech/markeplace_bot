@@ -24,6 +24,25 @@ def _has_encoder() -> bool:
 HEIC_MAGICS = (b"ftypheic", b"ftypheix", b"ftypmif1", b"ftypmsf1")
 
 
+def optimize_photo(path: Path, max_px: int = 1600, quality: int = 85) -> Path:
+    """Уменьшает фото для площадок: до 1600px по большей стороне, JPEG quality 85.
+    Исходники с телефона — 4-12 МБ; медленная отдача с сервера бота приводила
+    к таймаутам фетчера Flowwow и пропаже фото в карточках (инцидент 24.12)."""
+    try:
+        from PIL import Image
+        img = Image.open(path)
+        if img.format != "JPEG":
+            img = img.convert("RGB")
+        w, h = img.size
+        if max(w, h) > max_px:
+            scale = max_px / max(w, h)
+            img = img.resize((round(w * scale), round(h * scale)), Image.LANCZOS)
+        img.save(path, "JPEG", quality=quality, optimize=True)
+    except Exception as e:
+        logger.warning(f"Оптимизация фото не удалась для {path}: {e}")
+    return path
+
+
 def ensure_jpeg(path: Path) -> Path:
     """Если файл — HEIC/HEIF (iPhone), конвертирует в настоящий JPEG на том же пути.
     Площадки (Flowwow, Маркет, Tilda CDN, Еда) HEIC не принимают."""

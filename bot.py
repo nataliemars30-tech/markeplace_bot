@@ -35,7 +35,7 @@ from platform_rules import (
 from seo_generator import generate_description  # LLM-вариант (отложено); основной текст — description_builder
 from description_builder import generate_marketplace_description
 from sheets_api import GoogleSheetsManager
-from media_processor import mute_video_async, compress_video_async, ensure_jpeg
+from media_processor import mute_video_async, compress_video_async, ensure_jpeg, optimize_photo
 from market_api import YandexMarketClient, YandexMarketError
 from eda_csv import EdaCsvManager, build_eda_row
 from tilda_mcp import TildaCatalog
@@ -1706,9 +1706,12 @@ def parse_mono_caption(caption: str, flower_raw: str):
         return None
     flower = re.sub(r"[^\w\s()-]", "", flower_raw).strip()
     flower = re.sub(r"^(🌹|🌸|🌿|⚪️|🌺|🌷|🪻|✨)\s*", "", flower).strip() or "Цветы"
+    # «✨ Другой цветок»: название цветка флорист пишет первым словом подписи —
+    # иначе карточки создавались «Другой цветок Охара» во всех полях (инцидент 24.12)
+    is_other = "другой" in flower.lower()
     height = int(re.search(r"\d+", parts[3]).group()) if len(parts) > 3 and re.search(r"\d+", parts[3]) else 0
     stem_price = float(stem_str)
-    product_name = f"{flower} {sort_name}".strip()
+    product_name = sort_name if is_other else f"{flower} {sort_name}".strip()
     variations = []
     for c in counts:
         qty = int(c)
@@ -2114,6 +2117,9 @@ async def execute_publication(callback: types.CallbackQuery, state: FSMContext):
             # iPhone-фото в формате HEIC переименовываются в .jpg, но байты HEIC —
             # площадки их не принимают, конвертируем в настоящий JPEG
             local_path = await asyncio.to_thread(ensure_jpeg, local_path)
+            # Уменьшаем до 1600px — иначе медленная отдача бьётся о таймаут
+            # фетчера Flowwow и карточка встаёт без фото (инцидент 24.12)
+            local_path = await asyncio.to_thread(optimize_photo, local_path)
 
             shutil.copy2(local_path, photos_dir / local_filename)
             stable_url = f"{public_base}/photos/{base_article}/{local_filename}" if public_base else None
@@ -2211,7 +2217,16 @@ async def execute_publication(callback: types.CallbackQuery, state: FSMContext):
             var_height = {"S": 35, "M": 45, "L": 55}.get(clean_label(var["label"]), 45)
         # ширина (диаметр) — второе число из подписи флориста (инцидент 19.12:
         # раньше терялась вторая цифра и всем товарам ставилось 25 см)
-        width_cm = parsed_w or 25
+        if parsed_w:
+            width_cm = parsed_w
+        elif is_mono:
+            # Диаметр монобукета — по числу стеблей (инцидент 24.12: всем моно
+            # автоматически ставилось 25 см): 9→25, 15→30, 25→35, 35→40, 51+→45
+            stems = count_stems(var.get("positions", []))
+            width_cm = 25 if stems <= 9 else 30 if stems <= 15 else \
+                35 if stems <= 25 else 40 if stems <= 35 else 45
+        else:
+            width_cm = 25
 
         # Упаковка из состава (нужна и Flowwow, и Маркету)
         pack_words = ("упаковк", "пленк", "плёнк", "тишью", "фоамиран", "корейк")

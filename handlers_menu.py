@@ -171,13 +171,22 @@ async def confirm_tilda_sections(callback: CallbackQuery, state: FSMContext):
 
     if p_type == "mono":
         fl_name = data.get("flower_type")
+        other = "Другой" in str(fl_name)
+        if other:
+            fmt = "Цветок Сорт / Цена за стебель / Штуки через запятую / Высота"
+            example = "Роза Охара / 350 / 9, 15, 25, 51 / 50"
+        else:
+            fmt = "Сорт / Цена за стебель / Штуки через запятую / Высота"
+            example = "Охара / 350 / 9, 15, 25, 51 / 50"
         prompt = (
             f"✅ <b>Параметры зафиксированы:</b>\n"
             f"• Монобукет: {fl_name} ({color})\n"
             f"• Разделы Tilda: {'; '.join(selected_cats)}\n\n"
             f"📸 <b>Отправьте фото охапки (файлами без сжатия) и укажите в подписи:</b>\n"
-            f"<code>Сорт / Цена за стебель / Штуки через запятую / Высота</code>\n\n"
-            f"📝 <i>Пример:</i> <code>Охара / 350 / 9, 15, 25, 51 / 50</code>"
+            f"<code>{fmt}</code>\n\n"
+            f"📝 <i>Пример:</i> <code>{example}</code>"
+            + ("\n<i>Первым словом подписи — цветок, иначе товар назовётся «Другой цветок».</i>"
+               if other else "")
         )
     else:
         if mode == "single":
