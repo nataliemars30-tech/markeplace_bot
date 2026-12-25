@@ -109,6 +109,28 @@ def generate_marketplace_description(
     для Маркета — строго по официальным правилам (эмодзи запрещены, переносы через <br>,
     нельзя регион, доставку, «купить»)."""
     market = platform == "market"
+    if product_type == "piece":
+        # Цветы поштучно (25.12): своё описание — без «букета» и сборки композиции
+        lead_geo = "" if market else " в Санкт-Петербурге"
+        br = "<br><br>" if market else "\n\n"
+        flower_clean = clean_flower_name(bouquet_name) or str(bouquet_name)
+        care_text = build_individual_care([str(bouquet_name)])
+        delivery = ("" if market else
+                    f"{br}🚚 Бережная доставка по Санкт-Петербургу (СПб): привезём цветы "
+                    "в защитной транспортировочной упаковке с влагой у среза, чтобы они "
+                    "доехали безупречно свежими.")
+        return (
+            f"Свежие цветы поштучно «{bouquet_name}» от цветочной студии с азиатским "
+            f"характером REN{lead_geo}." + br +
+            f"{'🌿 ' if not market else ''}Цветы утренней поставки: премиум-сорта с прямых "
+            "плантаций. Флорист отбирает каждый стебель вручную — по свежести среза, "
+            "упругости бутона и длине цветоноса. Соберём нужное количество и оформим "
+            "бережно, с влагой у среза." + br +
+            f"{'💐 ' if not market else ''}В наличии: {flower_clean} — количество уточняйте, "
+            "его может быть немного больше или меньше." + br +
+            f"{'💧 ' if not market else ''}Как ухаживать: {care_text}"
+            + delivery
+        )
     type_label = "Моно" if product_type == "mono" else "Авторский"
     mood = MOOD_BY_COLOR.get(color_or_season, "нежный")
 

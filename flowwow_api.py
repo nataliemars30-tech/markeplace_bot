@@ -100,7 +100,6 @@ class FlowwowClient:
             "description": description or composition or name,
             "images": photo_urls,
             "minOrderCount": 1,
-            "width": {"val": width_cm, "measure": 3},
             "height": {"val": height_cm, "measure": 3},
             # Производитель — обязательное поле карточки (правило владельца, лист «Правила»)
             # manufacturerAddress НЕДОПУСТИМО для букетов (зависит от подкатегории) —
@@ -123,17 +122,23 @@ class FlowwowClient:
         # Тематические подборки: у букетов, растений (sub 14), зимних (sub 454/452)
         # РАЗНЫЕ справочники. У 454 нет подходящих значений (проверено 28.11);
         # у 452 не проверено — шлём без подборок (как 454): карточка создаётся,
-        # подборки можно проставить в кабинете позже.
+        # подборки можно проставить в кабинете позже. У 118 «Цветы поштучно»
+        # справочник свой (48,53,32,39,33,102,1) — чужие id могут отклонить карточку.
         if sub_category_id == 14:
             item["thematicSelections"] = [1, 32, 33, 34, 40, 48, 53, 159]
-        elif sub_category_id in (454, 452):
+        elif sub_category_id in (454, 452, 118):
             pass
         else:
             item["thematicSelections"] = [1, 32, 33, 34, 39, 40, 48, 53, 102, 159]
-        # Состав: у растений (sub 14) поля consist НЕТ в схеме — не отправляем вовсе.
+        # Габариты: у подкатегорий разные схемы (источник: get_category_fields MCP).
+        # У sub 118 «Цветы поштучно» поля width в схеме НЕТ (25.12) — шлём только height.
+        if sub_category_id != 118:
+            item["width"] = {"val": width_cm, "measure": 3}
+        # Состав: у растений (sub 14) и поштучных цветов (sub 118) поля consist НЕТ
+        # в схеме — не отправляем вовсе (иначе «Поле недопустимо», инцидент 16.11).
         # API сохраняет количество ТОЛЬКО из ключа "val" — "quantity" игнорирует
         # и молча ставит 1 шт (инцидент 25.11, проверено 26.11)
-        if include_consist and sub_category_id != 14:
+        if include_consist and sub_category_id not in (14, 118):
             item["consist"] = [
                 {**c, "val": int(c.get("val") or c.get("quantity") or 1)}
                 for c in merge_consist_duplicates(

@@ -1481,6 +1481,15 @@ def parse_plant_caption(caption: str):
 def parse_caption(caption: str, fsm_data: Dict[str, Any]):
     """Парсинг подписи по типу товара. Возвращает (product_name, variations, height_cm, error_text)."""
     p_type = fsm_data.get("product_type")
+    if p_type == "piece":
+        parsed = parse_piece_caption(caption)
+        if not parsed:
+            return None, None, 0, (
+                "⚠️ Не разобрала подпись. Формат:\n"
+                "<code>Название / Цена за штуку / Штук в наличии / Высота</code>\n"
+                "Пример: <code>Гербера мини / 350 / 25 / 50</code>")
+        product_name, variations, height_cm = parsed
+        return product_name, variations, height_cm, ""
     if p_type == "plant":
         parsed = parse_plant_caption(caption)
         if not parsed:
@@ -1582,10 +1591,12 @@ async def process_incoming_files(messages: List[types.Message], state: FSMContex
         elif "image" in mime or doc.file_name.lower().endswith((".jpg", ".jpeg", ".png", ".heic")):
             photo_docs.append(doc)
 
-    if len(photo_docs) < 6:
+    # Штучные цветы — достаточно 1 фото; букетам по-прежнему нужно 6 кадров
+    required_photos = 1 if fsm_data.get("product_type") == "piece" else 6
+    if len(photo_docs) < required_photos:
         await messages[0].reply(
-            f"⚠️ <b>Недостаточно фотографий!</b> Получено: {len(photo_docs)} из 6.\n"
-            "Отправьте файлы без сжатия, минимум 6 кадров.",
+            f"⚠️ <b>Недостаточно фотографий!</b> Получено: {len(photo_docs)} из {required_photos}.\n"
+            "Отправьте файлы без сжатия.",
             parse_mode="HTML"
         )
         return
@@ -1648,6 +1659,38 @@ async def process_incoming_files(messages: List[types.Message], state: FSMContex
         "не файлом: Telegram сам сожмёт, и бот его скачает. Для надёжности — до ~30 секунд.\n"
         "Или нажмите «Пропустить видео».",
         parse_mode="HTML", reply_markup=kb)
+
+
+def parse_piece_caption(caption: str):
+    """Цветы поштучно: 'Название / Цена за штуку / Штук в наличии / Высота'.
+    Возвращает (name, variations, height_cm) или None."""
+    parts = [p.strip() for p in caption.split("/")]
+    if len(parts) < 3:
+        return None
+    name = parts[0]
+    if not name:
+        return None
+    try:
+        price = float(re.sub(r"[^\d.,]", "", parts[1]).replace(",", "."))
+    except (ValueError, IndexError):
+        return None
+    if price <= 0:
+        return None
+    m = re.search(r"\d{1,4}", parts[2])
+    stock = max(1, int(m.group(0))) if m else 1
+    height_cm = 0
+    if len(parts) > 3:
+        mh = re.search(r"\d{2,3}", parts[3])
+        if mh:
+            height_cm = int(mh.group(0))
+    variations = [{
+        "label": "STD", "order_no": "", "entered_price": price,
+        "base_price": price, "cost_price": 0.0, "margin_percent": 0.0,
+        "dims": str(height_cm) if height_cm else "",
+        "pot_cm": 0, "stock": stock,
+        "positions": [{"name": name, "qty": 1}],
+    }]
+    return name, variations, height_cm
 
 
 def parse_mono_caption(caption: str, flower_raw: str):
@@ -2029,6 +2072,7 @@ async def execute_publication(callback: types.CallbackQuery, state: FSMContext):
     p_type = data.get("product_type", "author")
     is_mono = p_type == "mono"
     is_plant = root_cat == "Растения"
+    is_piece = p_type == "piece"
     color = data.get("color", "")
     tilda_cats = data.get("tilda_categories", [])
     variations = data.get("variations", [])
@@ -2124,6 +2168,10 @@ async def execute_publication(callback: types.CallbackQuery, state: FSMContext):
             # Flowwow — БЕЗ «— REN» в названии (владелица 26.11); Маркет — с брендом
             fw_name = build_plant_title(name, _h, pot_cm, with_brand=False)
             market_name = build_plant_title(name, _h, pot_cm, limit=256)
+        elif is_piece:
+            # Поштучные цветы: название как в подписи флориста, без «Букет»
+            fw_name = name[:100]
+            market_name = f"{name} — REN"[:256]
         elif is_mono:
             fw_name = generate_flowwow_title(name, is_mono, dpos, var["label"])
             market_name = build_marketplace_title(name, color, dpos, limit=256,
@@ -2178,6 +2226,13 @@ async def execute_publication(callback: types.CallbackQuery, state: FSMContext):
             fw_desc = generate_plant_description(name, height_cm or 50, pot_cm)
             market_desc = generate_plant_description(name, height_cm or 50, pot_cm,
                                                      platform="market")
+        elif is_piece:
+            fw_desc = generate_marketplace_description(
+                name, "piece", color, var.get("positions", []), packaging_label,
+                root_cat=root_cat)
+            market_desc = generate_marketplace_description(
+                name, "piece", color, var.get("positions", []), packaging_label,
+                platform="market", root_cat=root_cat)
         else:
             fw_desc = generate_marketplace_description(
                 name, "mono" if is_mono else "author", color,
@@ -2212,6 +2267,20 @@ async def execute_publication(callback: types.CallbackQuery, state: FSMContext):
                                           "верхнего слоя грунта; беречь от сквозняков.",
                     },
                 )
+            elif is_piece:
+                # sub 118 «Цветы поштучно»: consist/width в схеме НЕТ (create_product
+                # их не шлёт), наличие — обязательный stock из подписи флориста
+                res = await fw_client.create_product(
+                    name=fw_name,
+                    price=platform_prices["flowwow"],
+                    offer_id=full_art,
+                    sub_category_id=flowwow_subcat,
+                    photo_urls=uploaded_photo_urls,
+                    description=fw_desc,
+                    height_cm=var_height,
+                    stock=int(var.get("stock") or 1),
+                    color=color,
+                )
             else:
                 res = await fw_client.create_product(
                     name=fw_name,
@@ -2235,7 +2304,7 @@ async def execute_publication(callback: types.CallbackQuery, state: FSMContext):
         except FlowwowAPIError as e:
             # Дубль названия в каталоге Flowwow (14.12, REN-NC-008-M): добавляем
             # размер/артикул и пробуем ещё раз — иначе букет встаёт без карточки
-            if "Товар с таким названием уже есть" in str(e) and not is_plant:
+            if "Товар с таким названием уже есть" in str(e) and not is_plant and not is_piece:
                 lbl = clean_label(var["label"])
                 suffixes = []
                 if lbl and f"размер {lbl}" not in fw_name:
@@ -2292,7 +2361,7 @@ async def execute_publication(callback: types.CallbackQuery, state: FSMContext):
                     composition=composition_text,
                     total_flowers=stem_count,
                     height_cm=var_height,
-                    size_label="" if is_mono else var["label"],
+                    size_label="" if (is_mono or is_piece) else var["label"],
                     weight_kg=round(weight_g / 1000, 2),
                     diameter_cm=width_cm,
                     height_pack_cm=max(var_height + 10, 40),
@@ -2300,7 +2369,7 @@ async def execute_publication(callback: types.CallbackQuery, state: FSMContext):
                     tnved="0201100008",
                     packaging=packaging_label,
                     color_value_id=color_vid,
-                    bouquet_type="mono" if is_mono else "author",
+                    bouquet_type="mono" if (is_mono or is_piece) else "author",
                     flower_names=flower_names,
                     filter_color_id=filter_color_vid,
                     video_url=video_public_url,
@@ -2316,7 +2385,8 @@ async def execute_publication(callback: types.CallbackQuery, state: FSMContext):
             price_eda=platform_prices["yandex_eda"],
             positions=dpos,
             picture_urls=uploaded_photo_urls, description=eda_desc,
-            is_plant=is_plant, pot_cm=pot_cm, height_cm=height_cm or 0
+            is_plant=is_plant, pot_cm=pot_cm, height_cm=height_cm or 0,
+            is_piece=is_piece, width_cm=10 if is_piece else 0
         )
         eda_ok = eda_csv.append_product(eda_row)
         eda_status = "в CSV" if eda_ok else "ошибка записи CSV"
@@ -2327,11 +2397,16 @@ async def execute_publication(callback: types.CallbackQuery, state: FSMContext):
         multi_size = len(variations) > 1 and not is_mono and not is_plant
         if not multi_size or var is variations[0]:
             is_comp_cat = root_cat in ("Композиции", "Новогодние композиции")
+            if is_piece:
+                tilda_noun = "Цветы поштучно"
+            elif is_comp_cat:
+                tilda_noun = "Композиция"
+            else:
+                tilda_noun = "Букет"
             tilda_seo = generate_tilda_seo_and_text(
-                name, dpos,
-                noun="Композиция" if is_comp_cat else "Букет",
+                name, dpos, noun=tilda_noun,
                 is_nc=(root_cat == "Новогодние композиции"))
-            if is_plant:
+            if is_plant or is_piece:
                 tilda_title = name[:190]
             elif root_cat in ("Композиции", "Новогодние композиции"):
                 tilda_title = f"Композиция «{name}»"[:190]

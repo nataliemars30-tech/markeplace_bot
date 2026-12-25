@@ -120,6 +120,8 @@ def _category(p: Dict[str, Any]) -> str:
         return "7"   # Зимние букеты (категория владелицы 12.12)
     if sub == 452:
         return "8"   # Новогодние композиции
+    if sub == 118:
+        return "3"   # Цветы поштучно (subCategoryId Flowwow)
     if any(w in name for w in DECOR_WORDS):
         return "4"
     if "моно" in name or re.search(r"\bиз \d+ ", name):

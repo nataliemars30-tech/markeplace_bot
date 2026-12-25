@@ -77,10 +77,15 @@ def build_eda_row(*, name: str, variation_label: str, is_mono: bool,
                   price_eda: int, positions: List[Dict[str, Any]],
                   picture_urls: List[str], description: str,
                   height_cm: int = 0, width_cm: int = 0,
-                  is_plant: bool = False, pot_cm: int = 0) -> List[str]:
+                  is_plant: bool = False, pot_cm: int = 0,
+                  is_piece: bool = False) -> List[str]:
     """Одна строка CSV под формат импорта ЛК.
     Вес ВСЕГДА 1 кг; габариты — от флориста, иначе по размеру."""
-    if is_plant:
+    if is_piece:
+        # Цветы поштучно: название оставляем исходным (правило импорта Еды)
+        cat_name = "Цветы поштучно"
+        title = str(name)[:100]
+    elif is_plant:
         cat_name = "Комнатные растения"
         dims = ""
         if pot_cm and height_cm:
@@ -101,7 +106,10 @@ def build_eda_row(*, name: str, variation_label: str, is_mono: bool,
         cat_name = "Авторские букеты"
         title = f"Авторский букет «{name}» {variation_label}"[:100]
     dims_w, dims_h, _ = SIZE_DIMS.get(str(variation_label).upper(), (35, 45, 1000))
-    if is_plant:
+    if is_piece:
+        width = width_cm or 10   # стебель — узкий габарит
+        height = height_cm or 50
+    elif is_plant:
         width = width_cm or pot_cm or 20
         height = height_cm or 50
     else:

@@ -88,6 +88,8 @@ def get_flowwow_subcategory(root_cat: str, is_mono: bool, sub_type: str = "") ->
         return 454  # «Зимние букеты» в категории «Новый год» (list_categories 28.11)
     elif root_cat == "Новогодние композиции":
         return 452  # «Новогодние композиции» в категории «Новый год»
+    elif root_cat == "Цветы поштучно":
+        return 118  # «Цветы поштучно» в категории «Цветы» (list_categories 25.12)
     return 2
 
 
@@ -152,6 +154,27 @@ def generate_tilda_seo_and_text(name: str, positions: List[Dict[str, Any]], styl
     """SEO-комплект Tilda: Title/Description/Keywords, 6 alt-текстов, продающий текст.
     Для длинных старых названий (>25 симв) — шаблон от существительного и состава."""
     flowers_sample = ", ".join(p["name"] for p in positions[:2]) if positions else "цветами"
+    if noun == "Цветы поштучно":
+        # Штучные цветы (25.12): своё SEO — без «букета»
+        flower = (positions[0]["name"] if positions else str(name)).lower()
+        return {
+            "title": _cut_tw(f"Цветы поштучно «{name}» — купить в СПб | REN", 70),
+            "description": (f"Свежие цветы поштучно «{name}» от студии REN в Санкт-Петербурге. "
+                            f"Отборный стебель утренней поставки, бережная сборка флористом. "
+                            f"Доставка по СПб.")[:170],
+            "keywords": (f"купить цветы поштучно спб, {flower} поштучно санкт-петербург, "
+                         f"свежие срезанные цветы, доставка цветов спб"),
+            "text": (f"Свежий {flower} — цветы поштучно от студии REN. Каждый стебель отбираем "
+                     f"вручную: свежесть среза, упругость бутона, длина цветоноса. Соберём нужное "
+                     f"количество и оформим бережно, с влагой у среза.\n\n"
+                     f"Цветы доставляются в защитной транспортировочной упаковке."),
+            "alt_1": f"Свежий {flower} крупным планом — цветы поштучно REN",
+            "alt_2": f"{flower} в руках флориста, студия REN",
+            "alt_3": f"Бутон {flower} крупным планом, цветы поштучно",
+            "alt_4": f"{flower} — отборный стебель утренней поставки",
+            "alt_5": f"Цветы поштучно {flower} от студии REN",
+            "alt_6": "Доставка цветов поштучно по Санкт-Петербургу — REN",
+        }
     if len(str(name)) > 25 and positions:
         _ins = _instrumental  # локальная ссылка на модульную функцию
         flowers_ins = ", ".join(_ins(p["name"]) for p in positions[:2])

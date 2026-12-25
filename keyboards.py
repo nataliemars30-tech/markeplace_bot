@@ -21,6 +21,7 @@ def get_main_reply_keyboard() -> ReplyKeyboardMarkup:
             [KeyboardButton(text="🪴 Растения"),
              KeyboardButton(text="🎄 Зимние букеты")],
             [KeyboardButton(text="🎀 Новогодние композиции")],
+            [KeyboardButton(text="🌷 Цветы поштучно")],
             [KeyboardButton(text="🔄 Копия с Flowwow")],
             [KeyboardButton(text="🔒 Скрыть букет со всех витрин")]
         ],
