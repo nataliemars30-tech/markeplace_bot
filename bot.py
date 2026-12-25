@@ -1504,9 +1504,25 @@ def parse_caption(caption: str, fsm_data: Dict[str, Any]):
         return None, None, 0, (
             "⚠️ Не разобрала подпись. Форматы:\n"
             "<code>Название / M / 567 / 45*35</code>\n"
-            "или <code>Название / S заказ 150, M заказ 151</code>")
+            "или <code>Название / S заказ 150, M заказ 151</code>\n"
+            "(можно «отгрузка 151» — бот поймёт)")
     product_name, variations = parsed
     return product_name, variations, 0, ""
+
+
+async def _resolve_ms_document(order_no: str, order_kind: str) -> Dict[str, Any]:
+    """Читает документ МойСклад для подсчёта: сначала тип, который указал флорист
+    (заказ или отгрузка), при «не найден» — второй тип. Если оба не найдены,
+    пробрасывает последнюю ошибку."""
+    entities = ["demand", "customerorder"] if order_kind == "demand" \
+        else ["customerorder", "demand"]
+    last_err: Optional[MoySkladAPIError] = None
+    for entity in entities:
+        try:
+            return await ms_client.get_document_details(order_no, entity)
+        except MoySkladAPIError as e:
+            last_err = e
+    raise last_err
 
 
 async def resolve_moysklad_orders(variations: List[Dict[str, Any]], notify) -> Optional[str]:
@@ -1518,7 +1534,7 @@ async def resolve_moysklad_orders(variations: List[Dict[str, Any]], notify) -> O
             order_no = var.get("order_no", "")
             if not order_no:
                 continue
-            order_data = await ms_client.get_customer_order_details(order_no)
+            order_data = await _resolve_ms_document(order_no, var.get("order_kind", "order"))
             sell = order_data["selling_sum"]
             cost = order_data["cost_price"]
             var["positions"] = order_data["positions"]
@@ -1688,15 +1704,16 @@ def parse_author_caption(caption: str, sizes_mode: str):
         return None
     variations = []
     rest = "/".join(parts[1:])
-    if "заказ" in rest.lower():
+    if "заказ" in rest.lower() or "отгрузк" in rest.lower():
         found = re.findall(
-            r"([A-Za-z0-9А-Яа-я]+)\s+(?:заказ|зак\.?)\s*([A-Za-z0-9-_]+)"
+            r"([A-Za-z0-9А-Яа-я]+)\s+(заказ|зак\.?|отгрузка|отгр\.?)\s*([A-Za-z0-9-_]+)"
             r"(?:\s+(\d{1,3}\s*(?:[*x×]|на|[,/])\s*\d{1,3}(?:\s*см)?))?", rest, re.I)
-        for label, order_no, dims in found:
+        for label, kind_raw, order_no, dims in found:
             lab = clean_label(label)
             if lab in ("M",) and label.upper() not in ("M",):
                 pass
-            variations.append({"label": lab, "order_no": order_no,
+            kind = "demand" if kind_raw.lower().startswith("отгр") else "order"
+            variations.append({"label": lab, "order_no": order_no, "order_kind": kind,
                                "entered_price": None, "dims": dims or ""})
     else:
         try:
@@ -1705,7 +1722,11 @@ def parse_author_caption(caption: str, sizes_mode: str):
             dims = parts[3] if len(parts) > 3 else ""
         except IndexError:
             return None
-        variations.append({"label": size, "order_no": order_no,
+        order_kind = "order"
+        om = re.match(r"(отгрузк[аи]|отгр\.?)\s+(.+)$", order_no.strip(), re.I)
+        if om:
+            order_kind, order_no = "demand", om.group(2).strip()
+        variations.append({"label": size, "order_no": order_no, "order_kind": order_kind,
                            "entered_price": None, "dims": dims})
     if not variations:
         return None

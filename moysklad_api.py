@@ -1,4 +1,5 @@
-"""Слой работы с API МойСклад Remap 1.2: извлечение данных из Заказа покупателя."""
+"""Слой работы с API МойСклад Remap 1.2: извлечение данных из документов
+продажи («Заказ покупателя», «Отгрузка») для подсчёта себестоимости."""
 
 import logging
 from typing import Dict, Any, Optional, List
@@ -29,16 +30,25 @@ class MoySkladClient:
             "Content-Type": "application/json"
         }
 
-    async def get_customer_order_details(self, order_name_or_id: str) -> Dict[str, Any]:
+    # Типы документов продажи, которые бот читает для подсчёта себестоимости.
+    SALES_DOC_TYPES = {
+        "customerorder": "Заказ покупателя",
+        "demand": "Отгрузка",
+    }
+
+    async def get_document_details(self, doc_query: str, entity: str = "customerorder") -> Dict[str, Any]:
         """
-        Поиск документа «Заказ покупателя» по номеру/названию.
+        Поиск документа продажи («Заказ покупателя» или «Отгрузка») по номеру/названию.
         Извлекает:
           - Общую сумму продажи (руб)
           - Рассчитанную себестоимость по закупочным ценам компонентов (руб)
           - Список позиций с наименованиями и количеством
         """
-        clean_query = order_name_or_id.strip()
-        url = f"{self.BASE_URL}/entity/customerorder"
+        if entity not in self.SALES_DOC_TYPES:
+            raise MoySkladAPIError(f"Неизвестный тип документа МойСклад: '{entity}'")
+        doc_title = self.SALES_DOC_TYPES[entity]
+        clean_query = doc_query.strip()
+        url = f"{self.BASE_URL}/entity/{entity}"
         params = {"search": clean_query, "limit": 5}
 
         async with httpx.AsyncClient(timeout=15.0) as client:
@@ -59,15 +69,15 @@ class MoySkladClient:
             data = resp.json()
             rows = data.get("rows", [])
             if not rows:
-                raise MoySkladAPIError(f"Заказ покупателя с номером '{clean_query}' не найден в МойСклад.")
+                raise MoySkladAPIError(f"{doc_title} с номером '{clean_query}' не найден в МойСклад.")
 
             order = rows[0]
             order_id = order.get("id")
             selling_sum_rub = order.get("sum", 0) / 100.0
 
-            # Загружаем позиции заказа
+            # Загружаем позиции документа
             pos_resp = await client.get(
-                f"{self.BASE_URL}/entity/customerorder/{order_id}/positions",
+                f"{self.BASE_URL}/entity/{entity}/{order_id}/positions",
                 headers=self._get_headers()
             )
             positions_data = pos_resp.json().get("rows", []) if pos_resp.status_code == 200 else []
@@ -107,7 +117,12 @@ class MoySkladClient:
             return {
                 "order_id": order_id,
                 "order_name": order.get("name"),
+                "doc_type": entity,
                 "selling_sum": selling_sum_rub,
                 "cost_price": total_cost_rub,
                 "positions": items_breakdown
             }
+
+    async def get_customer_order_details(self, order_name_or_id: str) -> Dict[str, Any]:
+        """Заказ покупателя (обёртка, равна get_document_details(query, 'customerorder'))."""
+        return await self.get_document_details(order_name_or_id, "customerorder")
