@@ -191,9 +191,12 @@ pickerapp.eda.yandex.ru/partner/v1/orders|orders/positions|shifts/export.
 - **Фото: оптимизация до публикации (инцидент 24.12).** Исходники с телефона
   4–12 МБ; медленная отдача `/photos/` с сервера бота → таймаут фетчера
   Flowwow → карточки REN-052-S и REN-053-1 встали БЕЗ фото, REN-051-L — с 3/6.
-  Лечение: `optimize_photo` (media_processor.py) жмёт фото до 1600px/q85 после
-  `ensure_jpeg` в execute_publication. Пропавшие фото добавлять в кабинете
-  Flowwow вручную — update через API это ПОЛНАЯ замена карточки (риски см. выше).
+  Лимит Flowwow — 10 МБ на фото ([техтребования](https://seller-docs.flowwow.com/2.-upravlenie-tovarami/2.3-trebovaniya-k-foto-i-video/tekhnicheskie-trebovaniya-k-foto-i-video),
+  рекомендация им 1200×1200). Порядок в `execute_publication` (bot.py):
+  `ensure_jpeg` → **оригинал сразу на Яндекс Диск** (полное качество, архив
+  каталога) → `optimize_photo` 2560px/q90 (~1–3 МБ) в `/photos/` и площадки.
+  Пропавшие фото добавлять в кабинете Flowwow вручную — update через API это
+  ПОЛНАЯ замена карточки (риски см. выше).
 - **Моно «✨ Другой цветок» (инцидент 24.12).** Название цветка флорист пишет
   ПЕРВЫМ словом подписи (`Роза Охара / 350 / 9, 15, 25, 51 / 50`) — иначе
   карточки создавались «Другой цветок Охара» во всех полях (REN-053-1).

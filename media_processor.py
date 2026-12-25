@@ -24,10 +24,12 @@ def _has_encoder() -> bool:
 HEIC_MAGICS = (b"ftypheic", b"ftypheix", b"ftypmif1", b"ftypmsf1")
 
 
-def optimize_photo(path: Path, max_px: int = 1600, quality: int = 85) -> Path:
-    """Уменьшает фото для площадок: до 1600px по большей стороне, JPEG quality 85.
-    Исходники с телефона — 4-12 МБ; медленная отдача с сервера бота приводила
-    к таймаутам фетчера Flowwow и пропаже фото в карточках (инцидент 24.12)."""
+def optimize_photo(path: Path, max_px: int = 2560, quality: int = 90) -> Path:
+    """Уменьшает фото для площадок: до 2560px по большей стороне, JPEG quality 90.
+    Лимит Flowwow — 10 МБ на фото; при 2560px/q90 выходит ~1–3 МБ. Исходники
+    с телефона 4–12 МБ отдавали /photos/ >10 с — фетчер Flowwow таймаутил,
+    карточки вставали без фото (инцидент 24.12). Полный оригинал до сжатия
+    уходит на Яндекс Диск (execute_publication в bot.py)."""
     try:
         from PIL import Image
         img = Image.open(path)

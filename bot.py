@@ -2117,15 +2117,16 @@ async def execute_publication(callback: types.CallbackQuery, state: FSMContext):
             # iPhone-фото в формате HEIC переименовываются в .jpg, но байты HEIC —
             # площадки их не принимают, конвертируем в настоящий JPEG
             local_path = await asyncio.to_thread(ensure_jpeg, local_path)
-            # Уменьшаем до 1600px — иначе медленная отдача бьётся о таймаут
-            # фетчера Flowwow и карточка встаёт без фото (инцидент 24.12)
-            local_path = await asyncio.to_thread(optimize_photo, local_path)
+            # Полное качество — сначала на Диск (архив каталога)
+            yd_path = f"{disk_base_folder}/{local_filename}"
+            disk_url = await yd_client.upload_file(local_path, yd_path)
+            # Копия для площадок: 2560px/q90 (~1–3 МБ; лимит Flowwow 10 МБ).
+            # Инцидент 24.12: тяжёлые оригиналы 10+ МБ отдавали >10 с,
+            # фетчер Flowwow таймаутил, карточка вставала без фото.
+            local_path = await asyncio.to_thread(optimize_photo, local_path, 2560, 90)
 
             shutil.copy2(local_path, photos_dir / local_filename)
             stable_url = f"{public_base}/photos/{base_article}/{local_filename}" if public_base else None
-
-            yd_path = f"{disk_base_folder}/{local_filename}"
-            disk_url = await yd_client.upload_file(local_path, yd_path)
             uploaded_photo_urls.append(stable_url or disk_url)
     except YandexDiskError as e:
         await status_msg.edit_text(f"❌ <b>Ошибка загрузки фото на Яндекс Диск:</b> {e}", parse_mode="HTML")
