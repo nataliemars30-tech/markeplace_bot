@@ -31,8 +31,11 @@ def optimize_photo(path: Path, max_px: int = 2560, quality: int = 90) -> Path:
     карточки вставали без фото (инцидент 24.12). Полный оригинал до сжатия
     уходит на Яндекс Диск (execute_publication в bot.py)."""
     try:
-        from PIL import Image
-        img = Image.open(path)
+        from PIL import Image, ImageOps
+        # exif_transpose ПЕРЕД ресайзом: иначе фото с EXIF-ориентацией
+        # (снято вертикально) сохранится лёжа, площадки показывают его боком
+        # (инцидент 25.12 — белый амариллис на Tilda).
+        img = ImageOps.exif_transpose(Image.open(path))
         if img.format != "JPEG":
             img = img.convert("RGB")
         w, h = img.size
