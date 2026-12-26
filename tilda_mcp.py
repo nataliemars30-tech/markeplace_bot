@@ -127,6 +127,7 @@ class TildaCatalog:
         self.client = TildaMCPClient()
         self._available = bool(self.client.token)
         self.last_report = ""  # детальная авто-проверка последнего товара
+        self.last_cdn_urls = []  # CDN-ссылки фото последнего create_product (для других площадок)
 
     async def get_product_url(self, project_id: int, *skus: str) -> str:
         """Публичная ссылка на карточку товара на сайте (/tproduct/<id>-<uid>).
@@ -250,6 +251,7 @@ class TildaCatalog:
         )
         # Фото: загружаем на CDN Tilda (внешние ссылки в gallery часто не подгружаются)
         cdn_urls = await self._upload_photos(project_id, photo_urls)
+        self.last_cdn_urls = list(cdn_urls)  # бот отдаёт их Flowwow/Маркету/Еде
         # gallery: у каждого фото SEO alt-текст
         gallery_items = []
         for i, u in enumerate(cdn_urls):

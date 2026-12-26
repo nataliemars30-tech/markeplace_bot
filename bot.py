@@ -2258,6 +2258,55 @@ async def execute_publication(callback: types.CallbackQuery, state: FSMContext):
                 var.get("positions", []), packaging_label, platform="market", root_cat=root_cat)
         fw_status = "создан"
         fw_id = "—"
+
+        # --- Tilda: прямое создание через MCP — ПЕРВОЙ шаг публикации ---
+        # Tilda перехостит фото на static.tildacdn.com; Flowwow/Маркет/Еда ниже
+        # получают CDN-ссылки (фетчер Flowwow не достукивается до Railway,
+        # инцидент 25–26.12). Мульти-размер (авторские S/M/L): ОДНА карточка
+        # (по первой вариации), остальные размеры — модификациями после цикла (05.12)
+        weight_g = 1000  # вес для Маркета всегда 1 кг (правило владельца)
+        multi_size = len(variations) > 1 and not is_mono and not is_plant
+        if not multi_size or var is variations[0]:
+            is_comp_cat = root_cat in ("Композиции", "Новогодние композиции")
+            if is_piece:
+                tilda_noun = "Цветы поштучно"
+            elif is_comp_cat:
+                tilda_noun = "Композиция"
+            else:
+                tilda_noun = "Букет"
+            tilda_seo = generate_tilda_seo_and_text(
+                name, dpos, noun=tilda_noun,
+                is_nc=(root_cat == "Новогодние композиции"))
+            if is_plant or is_piece:
+                tilda_title = name[:190]
+            elif root_cat in ("Композиции", "Новогодние композиции"):
+                tilda_title = f"Композиция «{name}»"[:190]
+            else:
+                tilda_title = f"Букет «{name}»"[:190]
+            tilda_status = await tilda_catalog.create_product(
+                project_id=config.tilda_project_id,
+                title=tilda_title,  # размер в названии Tilda не указываем (18.11)
+                price_tilda=platform_prices["tilda"],
+                photo_urls=uploaded_photo_urls,
+                tilda_categories=tilda_cats,
+                description="",  # короткое описание не заполняем — правило владельца
+                full_article=full_art,
+                external_id=base_article if multi_size else "",
+                photo_alts=[tilda_seo.get(f"alt_{i}", "") for i in range(1, 7)],
+                seo_title=tilda_seo.get("title", ""),
+                seo_descr=tilda_seo.get("description", ""),
+                seo_keywords=tilda_seo.get("keywords", ""),
+                height_cm=var_height,
+                weight_g=weight_g
+            )
+        else:
+            tilda_status = "размер — модификацией на общей карточке"
+        # Фото для Flowwow/Маркета/Еды — CDN-ссылки Tilda, но только если
+        # доехали ВСЕ (иначе остаёмся на /photos/ Railway — фолбэк как раньше)
+        cdn_urls = getattr(tilda_catalog, "last_cdn_urls", []) or []
+        if (cdn_urls and len(cdn_urls) == len(uploaded_photo_urls)
+                and all("tildacdn" in u for u in cdn_urls)):
+            uploaded_photo_urls = list(cdn_urls)
         async def _do_fw_create(offer_name: str):
             if flowwow_subcat == 0:
                 raise FlowwowAPIError("подкатегория «Зимние букеты» на Флаувау уточняется — карточка будет добавлена отдельно")
@@ -2350,7 +2399,6 @@ async def execute_publication(callback: types.CallbackQuery, state: FSMContext):
         color_vid = market_color_value_id(color)
         filter_color_vid = market_filter_color_id(color)
         flower_names = [p.get("name", "") for p in dpos]
-        weight_g = 1000  # вес для Маркета всегда 1 кг (правило владельца)
         await asyncio.sleep(1)  # дать файлам гарантированно осесть на диск перед скачиванием Маркетом
         try:
             if is_plant:
@@ -2406,46 +2454,6 @@ async def execute_publication(callback: types.CallbackQuery, state: FSMContext):
         )
         eda_ok = eda_csv.append_product(eda_row)
         eda_status = "в CSV" if eda_ok else "ошибка записи CSV"
-
-        # --- Tilda: прямое создание через MCP ---
-        # Мульти-размер (авторские S/M/L): ОДНА карточка (по первой вариации),
-        # остальные размеры — модификациями после цикла (05.12)
-        multi_size = len(variations) > 1 and not is_mono and not is_plant
-        if not multi_size or var is variations[0]:
-            is_comp_cat = root_cat in ("Композиции", "Новогодние композиции")
-            if is_piece:
-                tilda_noun = "Цветы поштучно"
-            elif is_comp_cat:
-                tilda_noun = "Композиция"
-            else:
-                tilda_noun = "Букет"
-            tilda_seo = generate_tilda_seo_and_text(
-                name, dpos, noun=tilda_noun,
-                is_nc=(root_cat == "Новогодние композиции"))
-            if is_plant or is_piece:
-                tilda_title = name[:190]
-            elif root_cat in ("Композиции", "Новогодние композиции"):
-                tilda_title = f"Композиция «{name}»"[:190]
-            else:
-                tilda_title = f"Букет «{name}»"[:190]
-            tilda_status = await tilda_catalog.create_product(
-                project_id=config.tilda_project_id,
-                title=tilda_title,  # размер в названии Tilda не указываем (18.11)
-                price_tilda=platform_prices["tilda"],
-                photo_urls=uploaded_photo_urls,
-                tilda_categories=tilda_cats,
-                description="",  # короткое описание не заполняем — правило владельца
-                full_article=full_art,
-                external_id=base_article if multi_size else "",
-                photo_alts=[tilda_seo.get(f"alt_{i}", "") for i in range(1, 7)],
-                seo_title=tilda_seo.get("title", ""),
-                seo_descr=tilda_seo.get("description", ""),
-                seo_keywords=tilda_seo.get("keywords", ""),
-                height_cm=var_height,
-                weight_g=weight_g
-            )
-        else:
-            tilda_status = "размер — модификацией на общей карточке"
 
         fw_results.append(
             f"  ↳ Маркет: {market_status} | Еда: {eda_status} | Tilda: {tilda_status}"
