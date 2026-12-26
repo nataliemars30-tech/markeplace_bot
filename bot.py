@@ -1347,6 +1347,47 @@ async def hide_by_article(message: types.Message, state: FSMContext):
 
 
 # ------------------ Приём файлов и подписи ------------------
+async def _return_muted_video(message: types.Message, file_id: str) -> None:
+    """Возвращает в чат версию видео БЕЗ ЗВУКА (H.264 1080p) — для ручной
+    загрузки на Flowwow: Seller API видео не принимает (схема категорий
+    без поля video, проверено MCP get_category_fields 26.12), поэтому
+    владелица загружает его в кабинете вручную."""
+    status = None
+    raw = ready = None
+    try:
+        status = await message.answer("⏳ Готовлю видео без звука для ручной загрузки на Flowwow…")
+        tmp = config.temp_dir / "video_return"
+        tmp.mkdir(parents=True, exist_ok=True)
+        stem = file_id.replace(":", "_")[:60]
+        raw = tmp / f"{stem}_raw.mp4"
+        ready = tmp / f"{stem}_muted.mp4"
+        obj = await bot.get_file(file_id)
+        await bot.download_file(obj.file_path, destination=raw)
+        compressed = await compress_video_async(raw, ready)
+        target = ready if compressed else raw
+        if target.stat().st_size > 49 * 1024 * 1024:
+            await status.edit_text(
+                "⚠️ Видео без звука больше 50 МБ — вернуть в чат не могу. "
+                "После публикации заберите его с Яндекс Диска (…/video_muted.mp4).")
+            return
+        await status.delete()
+        await message.answer_video(
+            types.FSInputFile(target),
+            caption="🎬 Видео без звука. Сохраните его — на Flowwow загружаете "
+                    "вручную в кабинете (API площадки видео не принимает).")
+    except Exception as e:
+        logger.warning(f"Возврат видео без звука не удался: {e}")
+        if status:
+            await status.edit_text(f"⚠️ Не смог подготовить видео без звука: {e}")
+    finally:
+        for p in (raw, ready):
+            try:
+                if p and p.exists():
+                    p.unlink()
+            except OSError:
+                pass
+
+
 @dp.message(ProductCreationFSM.waiting_for_upload, F.video)
 async def wizard_video(message: types.Message, state: FSMContext):
     """Видео присылается ОТДЕЛЬНЫМ сообщением сразу после фото (Telegram сжимает его сам).
@@ -1356,6 +1397,7 @@ async def wizard_video(message: types.Message, state: FSMContext):
                             f"больше 20 МБ. Отправьте как обычное видео (не файлом) — Telegram сожмёт.")
         return
     await state.update_data(video_file_id=message.video.file_id, video_name="video.mp4")
+    await _return_muted_video(message, message.video.file_id)
     data = await state.get_data()
     if data.get("photo_file_ids") and data.get("name"):
         # Фото+подпись уже приняты — сразу показываем актуальный промпт с видео
@@ -1376,6 +1418,7 @@ async def wizard_video_step(message: types.Message, state: FSMContext):
             f"больше 20 МБ. Отправьте видео короче (Telegram сожмёт сам) или нажмите «Пропустить видео».")
         return
     await state.update_data(video_file_id=message.video.file_id, video_name="video.mp4", video_note="")
+    await _return_muted_video(message, message.video.file_id)
     await message.answer("🎬 Видео принято!")
     await show_publish_prompt(message, state, extra_note="\n\n🎬 Видео добавлено.")
 
